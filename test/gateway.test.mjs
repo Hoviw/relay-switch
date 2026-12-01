@@ -184,3 +184,61 @@ test('Anthropic 原样转发事件流、版本与 beta 请求头', { timeout: 80
     release()
   }
 })
+
+test('导入配置、保存并切换和启用停用线路都改变后续请求实际使用的上游', async t => {
+  const { config, url, admin, provider, relay } = await fixture(t)
+  const lines = await Promise.all(['first', 'second'].map(name => listen(t, createServer(async (req, res) => {
+    const { model } = await jsonBody(req)
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.end(JSON.stringify({ line: name, path: req.url, model, keyed: req.headers.authorization === 'Bearer mock+key' }))
+  }))))
+  const old = await provider(lines[0], { name: '原线路' })
+  const path = '/openai/v1/responses'
+  const body = { model: 'sample-model' }
+  assert.equal((await (await relay(path, body)).json()).line, 'first')
+  const configToml = `model_provider = "custom"
+model = "sample-model"
+
+[model_providers.custom]
+base_url = "${lines[1]}/relay"
+experimental_bearer_token = "mock+key"`
+  const link = 'ccswitch://v1/import?' + new URLSearchParams({
+    resource: 'provider', app: 'codex', name: '导入的线路', configFormat: 'toml',
+    config: Buffer.from(configToml).toString('base64'), usageScript: 'discarded'
+  })
+  const imported = await admin('/import-link', 'POST', { link })
+  assert.equal(imported.model, 'sample-model')
+  assert.equal(imported.apiKey, 'mock+key')
+  assert.deepEqual(imported.capabilities, ['responses'])
+  assert.equal((await admin('/state')).providers.length, 1)
+  const { id } = await admin('/providers', 'POST', {
+    ...imported, enabled: false, priority: 10, activate: true
+  })
+  assert.equal((await admin('/state')).routes.openai.primary, id)
+  assert.deepEqual(await (await relay(path, body)).json(), {
+    line: 'second', path: '/relay/responses', model: 'sample-model', keyed: true
+  })
+  await admin(`/providers/${old}/enabled`, 'PUT', { enabled: false })
+  await admin(`/providers/${old}/primary`, 'POST')
+  const current = await admin('/state')
+  assert.equal(current.routes.openai.primary, old)
+  assert.equal(current.providers.find(item => item.id === old).enabled, true)
+  assert.equal((await (await relay(path, body)).json()).line, 'first')
+
+  const options = { app: 'codex', origin: 'https://relay.example.com', model: body.model, enabled: true }
+  const unauthorized = await fetch(url + '/api/admin/client-link', {
+    method: 'POST', headers: { 'x-relay-admin': '1', 'content-type': 'application/json' },
+    body: JSON.stringify(options)
+  })
+  assert.equal(unauthorized.status, 401)
+  assert.ok(!(await unauthorized.text()).includes(config.relayToken))
+  for (const app of ['codex', 'claude']) {
+    const { link: generated } = await admin('/client-link', 'POST', { ...options, app })
+    const parsed = new URL(generated)
+    assert.equal(parsed.protocol, 'ccswitch:')
+    assert.equal(parsed.searchParams.get('apiKey'), config.relayToken)
+    assert.equal(parsed.searchParams.get('enabled'), 'true')
+    assert.equal(parsed.searchParams.get('endpoint'),
+      'https://relay.example.com' + (app === 'codex' ? '/openai/v1' : '/anthropic'))
+  }
+})

@@ -17,7 +17,7 @@ function invalid(message) {
   throw new RequestError(400, message)
 }
 
-function parseBaseUrl(value) {
+export function parseBaseUrl(value) {
   if (typeof value !== 'string' || value.length > 1000) invalid('请输入有效的上游 Base URL。')
   let url
   try {
@@ -153,11 +153,14 @@ export async function openStore(dir, key) {
     async save(input, id) {
       if (!input || typeof input !== 'object') invalid('中转站配置无效。')
       const { protocol, auth, enabled, priority, apiKey = '', aliases = '' } = input
+      const { activate = false, appendVersion = true, model = '' } = input
       const name = typeof input.name === 'string' ? input.name.trim() : ''
       if (!name || name.length > 80) invalid('中转站名称必须为 1–80 个字符。')
       if (!protocols.includes(protocol)) invalid('请选择有效的协议。')
       if (!authModes.includes(auth)) invalid('请选择有效的鉴权方式。')
       if (typeof enabled !== 'boolean') invalid('缺少启用状态。')
+      if (typeof activate !== 'boolean' || typeof appendVersion !== 'boolean') invalid('路由设置无效。')
+      if (typeof model !== 'string' || model.length > 160 || /[\x00-\x20\x7f]/.test(model)) invalid('模型名无效。')
       if (!Number.isInteger(priority) || priority < 1 || priority > 999) invalid('优先级必须为 1–999 的整数。')
       if (typeof apiKey !== 'string' || apiKey.length > 4096 || /[^\x21-\x7e]/.test(apiKey)) {
         invalid('上游密钥须为不含空格的可见 ASCII 字符。')
@@ -178,12 +181,14 @@ export async function openStore(dir, key) {
           : previous?.secret
         if (auth !== 'none' && !secret) invalid('请填写上游 API Key。')
         const provider = {
-          id: providerId, name, protocol, baseUrl, auth, enabled, priority, secret,
+          id: providerId, name, protocol, baseUrl, auth, enabled: enabled || activate, priority, secret,
+          appendVersion, model,
           aliases: mapping, capabilities: [...new Set(capabilities)],
           createdAt: previous?.createdAt ?? new Date().toISOString()
         }
         next.providers = next.providers.filter(item => item.id !== providerId)
         next.providers.push(provider)
+        if (activate) next.routes[protocol].primary = providerId
         for (const group of protocols) repairPrimary(next, group)
       })
       return providerId
@@ -206,7 +211,7 @@ export async function openStore(dir, key) {
     setPrimary(id) {
       return update(next => {
         const provider = find(id, next)
-        if (!provider.enabled) invalid('请先启用该中转站。')
+        provider.enabled = true
         next.routes[provider.protocol].primary = id
       })
     },

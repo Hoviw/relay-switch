@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { openStore, RequestError } from './store.mjs'
 import { getEndpoint, probeProvider, readBody, relayRequest } from './proxy.mjs'
+import { buildGatewayLink, parseProviderLink } from './ccswitch.mjs'
 
 const sessionLifetime = 12 * 60 * 60 * 1000
 const assets = {
@@ -115,6 +116,14 @@ export async function makeServer(config) {
     }
     if (path === '/api/admin/state' && req.method === 'GET') {
       return sendJson(res, 200, { ...store.publicSnapshot(), totals, recent })
+    }
+    if (path === '/api/admin/import-link' && req.method === 'POST') {
+      const { link } = await readJson(req)
+      return sendJson(res, 200, parseProviderLink(link))
+    }
+    if (path === '/api/admin/client-link' && req.method === 'POST') {
+      const link = buildGatewayLink(await readJson(req), config.relayToken)
+      return sendJson(res, 200, { link })
     }
     if (path === '/api/admin/providers' && req.method === 'POST') {
       return sendJson(res, 201, { id: await store.save(await readJson(req)) })

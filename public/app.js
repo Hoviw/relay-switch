@@ -1,6 +1,14 @@
 const el = id => document.getElementById(id)
 const admin = '/api/admin'
 const protocolNames = { openai: 'OpenAI', anthropic: 'Anthropic' }
+const presets = {
+  openai: { name: 'OpenAI 官方', protocol: 'openai', auth: 'bearer', baseUrl: 'https://api.openai.com/v1' },
+  anthropic: { name: 'Anthropic 官方', protocol: 'anthropic', auth: 'x-api-key', baseUrl: 'https://api.anthropic.com' },
+  'deepseek-openai': { name: 'DeepSeek', protocol: 'openai', auth: 'bearer', baseUrl: 'https://api.deepseek.com',
+    appendVersion: false, model: 'deepseek-flash' },
+  'deepseek-claude': { name: 'DeepSeek', protocol: 'anthropic', auth: 'x-api-key',
+    baseUrl: 'https://api.deepseek.com/anthropic', model: 'deepseek-flash' }
+}
 const timeFormat = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'short', timeStyle: 'medium' })
 let state
 let selectedProtocol = 'openai'
@@ -34,6 +42,7 @@ async function request(path, method = 'GET', body) {
 
 function showLogin() {
   state = undefined
+  clearClientLink()
   for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close()
   el('app-view').hidden = true
   el('login-view').hidden = false
@@ -53,7 +62,8 @@ function stat(label, value) {
 }
 
 function action(name, label, extra = '') {
-  return `<button type="button" class="button secondary ${extra}" data-action="${name}">${label}</button>`
+  const style = name === 'primary' ? 'primary' : 'secondary'
+  return `<button type="button" class="button ${style} ${extra}" data-action="${name}">${label}</button>`
 }
 
 function availability(provider, route) {
@@ -90,8 +100,8 @@ function renderProviders() {
       <td class="provider-name"><strong>${escapeHtml(item.name)}</strong><small>${escapeHtml(item.baseUrl)}</small></td>
       <td>${availability(item, route)}</td><td>${capabilities}</td><td>${item.priority}</td>
       <td><div class="row-actions">
-        ${item.enabled && item.id !== route.primary ? action('primary', '设为主线路') : ''}
-        ${action('probe', '测试')}${action('edit', '编辑')}${action('enabled', item.enabled ? '停用' : '启用')}
+        ${item.id !== route.primary ? action('primary', item.enabled ? '切换到此线路' : '启用并切换') : ''}
+        ${action('probe', '测试')}${action('edit', '编辑')}${action('enabled', item.enabled ? '停用' : '启用为备用')}
         ${action('delete', '删除', 'delete')}
       </div></td>
     </tr>`
@@ -171,6 +181,24 @@ function renderServerStatus(online) {
   node.innerHTML = online ? '<i></i>网关在线' : '<i></i>连接中断'
 }
 
+function clearClientLink() {
+  el('open-client-link').removeAttribute('href')
+  el('open-client-link').hidden = true
+  el('copy-client-link').hidden = true
+  el('client-link-text').value = ''
+  el('client-link-text').hidden = true
+  el('client-link-error').textContent = ''
+}
+
+function suggestClientModel() {
+  const protocol = el('link-app').value === 'codex' ? 'openai' : 'anthropic'
+  const modelInput = el('link-model')
+  modelInput.required = protocol === 'openai'
+  const primary = state?.providers.find(provider => provider.id === state.routes[protocol].primary)
+  modelInput.value = primary?.model ?? ''
+  modelInput.placeholder = protocol === 'openai' ? '填写上游支持的模型名' : '留空则使用 Claude Code 默认模型'
+}
+
 async function refresh() {
   try {
     state = await request('/state')
@@ -193,6 +221,8 @@ function setPage(page) {
     else item.removeAttribute('aria-current')
     el(item.dataset.page + '-page').hidden = !current
   }
+  clearClientLink()
+  if (page === 'clients') suggestClientModel()
   if (page === 'activity') refresh().catch(error => notify(error.message, true))
 }
 
@@ -209,22 +239,34 @@ function syncFields() {
   el('key-hint').textContent = editing?.hasKey ? '留空会沿用已保存的密钥。' : '密钥加密存储在服务器上。'
 }
 
-function editProvider(provider) {
+function fillConnection(connection) {
+  el('name').value = connection.name ?? ''
+  el('protocol').value = connection.protocol
+  el('auth').value = connection.auth ?? (connection.protocol === 'openai' ? 'bearer' : 'x-api-key')
+  el('base-url').value = connection.baseUrl ?? ''
+  el('append-version').checked = connection.appendVersion !== false
+  el('provider-model').value = connection.model ?? ''
+  el('api-key').value = connection.apiKey ?? ''
+  const capabilities = connection.capabilities ?? ['responses', 'chat']
+  el('responses').checked = capabilities.includes('responses')
+  el('chat').checked = capabilities.includes('chat')
+  syncFields()
+}
+
+function editProvider(provider, imported) {
   editing = provider
   el('provider-form').reset()
-  const protocol = provider?.protocol ?? selectedProtocol
-  el('dialog-title').textContent = provider ? '编辑中转站' : '添加中转站'
-  el('name').value = provider?.name ?? ''
-  el('protocol').value = protocol
-  el('auth').value = provider?.auth ?? (protocol === 'openai' ? 'bearer' : 'x-api-key')
-  el('base-url').value = provider?.baseUrl ?? ''
+  el('dialog-title').textContent = provider ? '编辑中转站' : imported ? '确认导入中转站' : '添加中转站'
+  el('preset-field').hidden = Boolean(provider || imported)
+  el('import-note').hidden = !imported
+  el('import-note').textContent = imported?.alternativeCount
+    ? `已填入主地址。链接里的 ${imported.alternativeCount} 个候选地址可单独添加为备用线路。`
+    : '确认上游地址后，可保存并立即切换。'
+  fillConnection(provider ?? imported ?? { protocol: selectedProtocol })
   el('aliases').value = provider?.aliases ?? ''
   el('priority').value = provider?.priority ?? 10
   el('enabled').checked = provider?.enabled ?? true
-  el('responses').checked = provider?.protocol !== 'openai' || provider.capabilities.includes('responses')
-  el('chat').checked = provider?.protocol !== 'openai' || provider.capabilities.includes('chat')
   el('form-error').textContent = ''
-  syncFields()
   el('provider-dialog').showModal()
   el('name').focus()
 }
@@ -265,6 +307,34 @@ for (const id of ['refresh-providers', 'refresh-activity']) {
   el(id).addEventListener('click', () => refresh().catch(error => notify(error.message, true)))
 }
 el('add-provider').addEventListener('click', () => editProvider())
+el('preset').addEventListener('change', event => {
+  const preset = presets[event.target.value]
+  if (preset) fillConnection(preset)
+  else fillConnection({ protocol: selectedProtocol })
+})
+el('import-provider').addEventListener('click', () => {
+  el('import-form').reset()
+  el('import-error').textContent = ''
+  el('import-dialog').showModal()
+})
+el('import-dialog').addEventListener('close', () => el('import-form').reset())
+el('import-form').addEventListener('submit', async event => {
+  event.preventDefault()
+  const button = event.submitter
+  const dialog = el('import-dialog')
+  button.disabled = true
+  el('import-error').textContent = ''
+  try {
+    const imported = await request('/import-link', 'POST', { link: el('import-link').value })
+    if (!dialog.open) return
+    dialog.close()
+    editProvider(undefined, imported)
+  } catch (error) {
+    el('import-error').textContent = error.message
+  } finally {
+    button.disabled = false
+  }
+})
 el('protocol').addEventListener('change', () => {
   el('auth').value = el('protocol').value === 'openai' ? 'bearer' : 'x-api-key'
   syncFields()
@@ -293,13 +363,15 @@ el('failover').addEventListener('change', async event => {
 
 el('provider-form').addEventListener('submit', async event => {
   event.preventDefault()
-  const button = event.submitter
-  button.disabled = true
+  const activate = event.submitter?.id === 'save-and-switch'
+  const submitButtons = el('provider-form').querySelectorAll('[type="submit"]')
+  for (const button of submitButtons) button.disabled = true
   const protocol = el('protocol').value
   const provider = {
     name: el('name').value, protocol, baseUrl: el('base-url').value, auth: el('auth').value,
     apiKey: el('auth').value === 'none' ? '' : el('api-key').value.trim(),
     aliases: el('aliases').value, priority: el('priority').valueAsNumber, enabled: el('enabled').checked,
+    activate, appendVersion: el('append-version').checked, model: el('provider-model').value.trim(),
     capabilities: ['responses', 'chat'].filter(capability => el(capability).checked)
   }
   el('form-error').textContent = ''
@@ -308,12 +380,12 @@ el('provider-form').addEventListener('submit', async event => {
     el('provider-dialog').close()
     selectedProtocol = protocol
     await refresh()
-    notify('中转站已保存。')
+    notify(activate ? '已保存并切换到此线路。' : '中转站已保存。')
   } catch (error) {
     if (el('provider-dialog').open) el('form-error').textContent = error.message
     else notify(error.message, true)
   } finally {
-    button.disabled = false
+    for (const button of submitButtons) button.disabled = false
   }
 })
 
@@ -343,7 +415,7 @@ el('providers-list').addEventListener('click', async event => {
     if (action === 'primary') await request(path + '/primary', 'POST')
     if (action === 'enabled') await request(path + '/enabled', 'PUT', { enabled: !provider.enabled })
     await refresh()
-    notify(action === 'primary' ? '主线路已切换。' : '线路状态已更新。')
+    notify(action === 'primary' ? `已切换到「${provider.name}」。` : '线路状态已更新。')
   } catch (error) {
     notify(error.message, true)
   } finally {
@@ -369,7 +441,53 @@ el('delete-form').addEventListener('submit', async event => {
 })
 
 el('client-origin').value = location.origin
-el('client-origin').addEventListener('input', renderClients)
+el('client-origin').addEventListener('input', () => {
+  clearClientLink()
+  renderClients()
+})
+el('link-app').addEventListener('change', () => {
+  clearClientLink()
+  suggestClientModel()
+})
+el('link-model').addEventListener('input', clearClientLink)
+el('link-enabled').addEventListener('change', clearClientLink)
+el('client-link-form').addEventListener('submit', async event => {
+  event.preventDefault()
+  clearClientLink()
+  const button = event.submitter
+  const options = {
+    app: el('link-app').value, model: el('link-model').value.trim(),
+    origin: el('client-origin').value.trim(), enabled: el('link-enabled').checked
+  }
+  button.disabled = true
+  try {
+    const { link } = await request('/client-link', 'POST', options)
+    if (el('clients-page').hidden || el('app-view').hidden ||
+        options.app !== el('link-app').value || options.model !== el('link-model').value.trim() ||
+        options.origin !== el('client-origin').value.trim() || options.enabled !== el('link-enabled').checked) return
+    el('open-client-link').href = link
+    el('open-client-link').hidden = false
+    el('copy-client-link').hidden = false
+  } catch (error) {
+    el('client-link-error').textContent = error.message
+  } finally {
+    button.disabled = false
+  }
+})
+el('copy-client-link').addEventListener('click', async () => {
+  const link = el('open-client-link').getAttribute('href')
+  if (!link) return
+  try {
+    await navigator.clipboard.writeText(link)
+    notify('已复制配置链接。')
+  } catch {
+    const field = el('client-link-text')
+    field.value = link
+    field.hidden = false
+    field.select()
+    notify('已选中链接，请使用系统的复制快捷键。')
+  }
+})
 el('client-snippets').addEventListener('click', async event => {
   const button = event.target.closest('[data-copy]')
   if (!button) return

@@ -43,7 +43,8 @@ export async function readBody(req, limit) {
 function requestUpstream({ provider, key, path, search, method, headers, body, signal, timeout }) {
   const target = new URL(provider.baseUrl)
   const root = target.pathname.replace(/\/$/, '')
-  target.pathname = `${root.endsWith('/v1') ? root : root + '/v1'}${path}`
+  const addVersion = provider.appendVersion !== false && !root.endsWith('/v1')
+  target.pathname = (addVersion ? root + '/v1' : root) + path
   target.search = search
   const forwarded = { 'accept-encoding': 'identity' }
   for (const name of copiedRequestHeaders) {

@@ -40,7 +40,10 @@
         <section id="providers-page">
           <div class="page-head">
             <div><h1>中转站</h1><p>管理上游地址、密钥和路由顺序。</p></div>
-            <button class="button primary" id="add-provider"><span aria-hidden="true">＋</span> 添加中转站</button>
+            <div class="page-actions">
+              <button class="button secondary" id="import-provider">导入 CC Switch 链接</button>
+              <button class="button primary" id="add-provider"><span aria-hidden="true">＋</span> 添加中转站</button>
+            </div>
           </div>
           <div id="summary" class="summary" aria-label="中转站概览"></div>
           <section class="card">
@@ -65,6 +68,24 @@
             <input id="client-origin" type="url" placeholder="https://relay.example.com">
           </label>
           <p id="client-origin-error" class="error" role="alert"></p>
+          <section class="card client-card">
+            <header><h2>发布 CC Switch 配置</h2></header>
+            <form id="client-link-form" class="link-form">
+              <div class="field-row">
+                <div class="field"><label for="link-app">客户端</label><select id="link-app"><option value="codex">Codex</option><option value="claude">Claude Code</option></select></div>
+                <div class="field"><label for="link-model">模型名</label><input id="link-model" maxlength="160" required placeholder="填写上游支持的模型名"></div>
+              </div>
+              <label class="enabled"><input id="link-enabled" type="checkbox" checked> 导入后切换到此网关</label>
+              <div class="page-actions">
+                <button class="button primary" type="submit">生成配置链接</button>
+                <a class="button secondary" id="open-client-link" hidden>在 CC Switch 打开</a>
+                <button class="button secondary" type="button" id="copy-client-link" hidden>复制链接</button>
+              </div>
+              <p id="client-link-hint">打开链接需要安装 CC Switch。生成的链接内含网关令牌，请发给获准使用网关的人。</p>
+              <p id="client-link-error" class="error" role="alert"></p>
+              <input id="client-link-text" aria-label="生成的配置链接" type="text" readonly hidden>
+            </form>
+          </section>
           <div id="client-snippets" class="client-grid"></div>
         </section>
 
@@ -85,6 +106,14 @@
     <form id="provider-form">
       <header class="dialog-header"><h2 id="dialog-title">添加中转站</h2><button type="button" class="button icon" data-close="provider-dialog" aria-label="关闭">×</button></header>
       <div class="dialog-body">
+        <div class="field" id="preset-field">
+          <label for="preset">供应商预设</label>
+          <select id="preset"><option value="">自定义中转站</option>
+            <option value="openai">OpenAI 官方</option><option value="anthropic">Anthropic 官方</option>
+            <option value="deepseek-openai">DeepSeek（OpenAI 格式）</option><option value="deepseek-claude">DeepSeek（Anthropic 格式）</option>
+          </select>
+        </div>
+        <p id="import-note" class="import-note" hidden></p>
         <div class="field"><label for="name">名称</label><input id="name" required maxlength="80" placeholder="例如：东京线路"></div>
         <div class="field-row">
           <div class="field"><label for="protocol">协议</label><select id="protocol"><option value="openai">OpenAI</option><option value="anthropic">Anthropic</option></select></div>
@@ -96,7 +125,9 @@
           <label><input type="checkbox" id="chat" checked> Chat Completions</label>
         </fieldset>
         <div class="field"><label for="base-url">上游 Base URL</label><input id="base-url" type="url" required maxlength="1000" placeholder="https://relay.example.com/v1"></div>
+        <label class="enabled"><input id="append-version" type="checkbox" checked> 自动补齐上游 /v1 前缀</label>
         <div class="field" id="api-key-field"><label for="api-key">上游 API Key</label><input id="api-key" type="password" maxlength="4096" autocomplete="off"><small id="key-hint"></small></div>
+        <div class="field"><label for="provider-model">默认模型 <span class="muted">（选填）</span></label><input id="provider-model" maxlength="160" placeholder="生成客户端配置时使用"></div>
         <div class="field"><label for="aliases">模型映射 <span class="muted">（选填）</span></label><textarea id="aliases" rows="2" maxlength="12000" placeholder="client-model=upstream-model"></textarea><small>每行一组，等号左边是客户端模型名。</small></div>
         <div class="field-row compact">
           <div class="field"><label for="priority">备用优先级</label><input id="priority" type="number" min="1" max="999" required value="10"><small>数字越小越优先。</small></div>
@@ -104,7 +135,18 @@
         </div>
         <p id="form-error" class="error" role="alert"></p>
       </div>
-      <footer class="dialog-footer"><button type="button" class="button secondary" data-close="provider-dialog">取消</button><button type="submit" class="button primary">保存</button></footer>
+      <footer class="dialog-footer"><button type="button" class="button secondary" data-close="provider-dialog">取消</button><button type="submit" class="button secondary">保存</button><button type="submit" class="button primary" id="save-and-switch">保存并切换</button></footer>
+    </form>
+  </dialog>
+
+  <dialog id="import-dialog" aria-labelledby="import-title">
+    <form id="import-form">
+      <header class="dialog-header"><h2 id="import-title">导入 CC Switch 链接</h2><button type="button" class="button icon" data-close="import-dialog" aria-label="关闭">×</button></header>
+      <div class="dialog-body">
+        <div class="field"><label for="import-link">供应商配置链接</label><textarea id="import-link" rows="4" required maxlength="40000" spellcheck="false" placeholder="ccswitch://v1/import?resource=provider&amp;…"></textarea><small>支持中转站官网或 CC Switch 官网生成的供应商链接。</small></div>
+        <p id="import-error" class="error" role="alert"></p>
+      </div>
+      <footer class="dialog-footer"><button type="button" class="button secondary" data-close="import-dialog">取消</button><button type="submit" class="button primary">预览配置</button></footer>
     </form>
   </dialog>
 

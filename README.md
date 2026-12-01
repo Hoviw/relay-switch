@@ -41,19 +41,27 @@ grep '^ADMIN_TOKEN=' .env
 
 复制 `ADMIN_TOKEN=` 后面的值，填入登录页的「管理令牌」。客户端使用同文件中的 `RELAY_TOKEN`。如果客户端运行在服务器上，也可直接使用服务器的回环地址。
 
+### 更新现有安装
+
+如果服务器使用 Git 克隆了项目，在该目录运行 `git pull --ff-only`。Docker Compose 部署随后运行 `docker compose up -d --build`，直接运行的部署则重启 Node 进程。更新时继续使用原有的 `.env` 和数据目录。
+
 ## 添加中转站
 
-1. 进入「中转站」，选择 OpenAI 或 Anthropic，点击「添加中转站」。
-2. 填写名称、上游 Base URL、鉴权方式和上游 API Key。可填 `https://relay.example.com/v1` 或 `https://relay.example.com`。两者都会请求上游的 `/v1/…`，已有的前缀路径会保留。
+1. 进入「中转站」，选择「添加中转站」，或粘贴中转站网站提供的 `ccswitch://` 供应商链接，点「预览配置」。自定义表单也提供 OpenAI、Anthropic 和 DeepSeek 官方地址预设。
+2. 核对名称、上游 Base URL、鉴权方式和上游 API Key。手动添加时默认自动补齐 `/v1`。如果上游文档给出的 Base URL 需要直接拼接 `/responses` 或 `/chat/completions`，关闭「自动补齐上游 /v1 前缀」。
 3. 对 OpenAI 线路勾选它实际支持的接口。Codex 使用 Responses。只提供 Chat Completions 的上游可用于对应的 OpenAI 兼容客户端。
-4. 点击「测试」检查该线路的 `GET /v1/models` 响应。部分中转站只提供推理接口，模型列表测试与实际推理可用性需分别验证。
-5. 第一个启用的中转站会成为该协议的主线路。添加其余线路后，点击「设为主线路」即可让后续请求切换。备用优先级数字越小越先尝试。
+4. 点击「保存并切换」后，新请求立即转到这条线路。对已保存线路直接点「切换到此线路」，停用的线路可点「启用并切换」。备用优先级数字越小越先尝试。
+5. 点击「测试」检查上游的模型列表接口。部分中转站只提供推理接口，模型列表测试与实际推理可用性需分别验证。
+
+链接导入可读取 Claude Code 的内嵌环境配置，以及 Codex 常用的内嵌 TOML 供应商表。网关只提取供应商连接、接口和模型字段。多个候选地址可以单独添加为备用线路。客户端继续使用网关的固定 Base URL，只有经过网关的请求才会随控制台切换。 [CC Switch 官方链接生成器](https://ccswitch.io/deplink)
 
 如果线路使用不同的模型 ID，可在每条线路填自己的映射。例如主线路填 `my-model=vendor-a-model`，备用线路填 `my-model=vendor-b-model`。客户端始终请求 `my-model`。映射对推理请求体中的 `model` 字段生效，模型列表继续由上游提供。
 
 ## 接入客户端
 
 控制台的「客户端接入」页可生成可复制的配置。如果通过 SSH 打开控制台，而客户端通过域名访问，先在该页把地址改成客户端实际使用的地址。
+
+也可在该页的「发布 CC Switch 配置」选择 Codex 或 Claude Code 并生成链接，然后点击「在 CC Switch 打开」或「复制链接」。接收人安装 CC Switch 后可以用链接导入该网关，默认勾选导入后切换。生成的链接包含客户端网关令牌，只分享给获准使用网关的人。 [CC Switch 站长接入指南](https://github.com/farion1231/cc-switch/blob/main/docs/guides/deeplink-site-integration-guide-zh.md)
 
 | 客户端 | Base URL | 对应上游 |
 | --- | --- | --- |

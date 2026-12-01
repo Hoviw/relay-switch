@@ -45,7 +45,10 @@ h2 { font-size: 19px; line-height: 1.3; }
 .content { margin: 0 auto; width: min(100%, 1410px); padding: 34px; }
 .page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 18px; margin-bottom: 25px; }
 .page-head p { color: var(--muted); font-size: 14px; line-height: 1.6; margin-top: 8px; }
+.page-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 38px; padding: 8px 13px; border: 1px solid transparent; border-radius: 8px; font-size: 13px; font-weight: 650; white-space: nowrap; }
+a.button { text-decoration: none; }
+a.button:focus-visible { outline: 3px solid #27876e; outline-offset: 3px; }
 .button.primary { background: var(--green); color: white; }
 .button.primary:hover { background: #0c503d; }
 .button.secondary { background: #fff; color: #26453b; border-color: #d5e0d9; }
@@ -97,6 +100,10 @@ td small { color: var(--muted); margin-top: 4px; }
 .client-card { padding: 17px; }
 .client-card header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
 .client-card p { color: var(--muted); font-size: 13px; line-height: 1.55; }
+.client-card .error { color: var(--red); }
+.link-form { display: grid; gap: 11px; }
+.link-form .field-row { max-width: 540px; }
+.import-note { padding: 8px 10px; border-radius: 7px; background: #edf7f0; color: #26453b; }
 pre { overflow-x: auto; background: #eff4f0; color: #1b473b; border-radius: 8px; padding: 11px; font-size: 12px; line-height: 1.6; }
 code, pre { font-family: "IBM Plex Mono", Consolas, monospace; }
 .toast { position: fixed; z-index: 3; right: 22px; bottom: 22px; max-width: min(390px, calc(100vw - 44px)); color: white; background: #193e33; padding: 11px 15px; border-radius: 8px; box-shadow: 0 8px 26px #0b2b252a; font-size: 13px; }
