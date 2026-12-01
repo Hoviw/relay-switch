@@ -1,19 +1,28 @@
 const el = id => document.getElementById(id)
 const admin = '/api/admin'
 const protocolNames = { openai: 'OpenAI', anthropic: 'Anthropic' }
+const appNames = { openai: 'Codex', anthropic: 'Claude Code' }
 const presets = {
-  openai: { name: 'OpenAI 官方', protocol: 'openai', auth: 'bearer', baseUrl: 'https://api.openai.com/v1' },
-  anthropic: { name: 'Anthropic 官方', protocol: 'anthropic', auth: 'x-api-key', baseUrl: 'https://api.anthropic.com' },
+  openai: { name: 'OpenAI API', protocol: 'openai', auth: 'bearer', baseUrl: 'https://api.openai.com/v1',
+    homepage: 'https://platform.openai.com' },
+  anthropic: { name: 'Anthropic API', protocol: 'anthropic', auth: 'x-api-key', baseUrl: 'https://api.anthropic.com',
+    homepage: 'https://platform.claude.com' },
   'deepseek-openai': { name: 'DeepSeek', protocol: 'openai', auth: 'bearer', baseUrl: 'https://api.deepseek.com',
-    appendVersion: false, model: 'deepseek-flash' },
+    homepage: 'https://platform.deepseek.com', appendVersion: false, model: 'deepseek-flash' },
   'deepseek-claude': { name: 'DeepSeek', protocol: 'anthropic', auth: 'x-api-key',
-    baseUrl: 'https://api.deepseek.com/anthropic', model: 'deepseek-flash' }
+    baseUrl: 'https://api.deepseek.com/anthropic', homepage: 'https://platform.deepseek.com', model: 'deepseek-flash' },
+  'kimi-openai': { name: 'Kimi Code', protocol: 'openai', auth: 'bearer',
+    baseUrl: 'https://api.kimi.com/coding/v1', homepage: 'https://www.kimi.com/code', model: 'k3' },
+  'kimi-claude': { name: 'Kimi Code', protocol: 'anthropic', auth: 'x-api-key',
+    baseUrl: 'https://api.kimi.com/coding', homepage: 'https://www.kimi.com/code', model: 'k3' }
 }
 const timeFormat = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'short', timeStyle: 'medium' })
 let state
 let selectedProtocol = 'openai'
+let providerView = 'suppliers'
 let editing
 let removing
+let codexChoice
 let toastTimer
 
 function escapeHtml(value) {
@@ -44,6 +53,7 @@ function showLogin() {
   state = undefined
   clearClientLink()
   for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close()
+  closeMenus()
   el('app-view').hidden = true
   el('login-view').hidden = false
 }
@@ -62,68 +72,109 @@ function stat(label, value) {
 }
 
 function action(name, label, extra = '') {
-  const style = name === 'primary' ? 'primary' : 'secondary'
+  const style = ['primary', 'use-official', 'use-codex'].includes(name) ? 'primary' : 'secondary'
   return `<button type="button" class="button ${style} ${extra}" data-action="${name}">${label}</button>`
 }
 
-function availability(provider, route) {
-  if (!provider.enabled) return '<span class="badge">停用</span>'
-  if (provider.id === route.primary) return '<span class="badge good">主线路</span>'
-  return `<span class="badge">${route.failover ? '备用' : '待切换'}</span>`
+function closeMenus(except) {
+  for (const menu of document.querySelectorAll('details.menu[open]')) {
+    if (menu !== except) menu.open = false
+  }
+}
+
+function matchesSearch(values, search) {
+  return values.some(value => value?.toLowerCase().includes(search))
+}
+
+function providerLink(value) {
+  try {
+    const url = new URL(value)
+    if (['https:', 'http:'].includes(url.protocol) && !url.username && !url.password) {
+      return `<a class="provider-link" href="${escapeHtml(url.href)}" target="_blank" rel="noopener noreferrer">${escapeHtml(value)}</a>`
+    }
+  } catch {
+    return ''
+  }
+  return ''
+}
+
+function officialCard(isCodex) {
+  const name = isCodex ? 'OpenAI Official' : 'Claude Official'
+  const website = isCodex ? 'https://chatgpt.com/codex' : 'https://claude.ai'
+  const current = isCodex && state.codex.mode === 'official'
+  const details = isCodex ? state.codex.officialModel || 'ChatGPT 账号额度' : '通过服务器上的 Claude Code 登录'
+  return `<article class="provider-card${current ? ' active' : ''}">
+    <div class="provider-emblem ${isCodex ? 'codex-glyph' : 'claude-glyph'}" aria-hidden="true">${isCodex ? '›_' : '✳'}</div>
+    <div class="provider-info"><h2>${name} <span class="badge ${current ? 'good' : ''}">${current ? '当前使用' : '官方账号'}</span></h2>
+      ${providerLink(website)}<p>${escapeHtml(details)}</p></div>
+    <div class="provider-actions">
+      ${isCodex && !current ? action('use-official', '启用') : ''}
+      ${isCodex ? action('edit-official', '编辑') : ''}
+      ${action('official-login', '登录说明')}
+    </div></article>`
+}
+
+function relayCard(provider, route, current, forCodex) {
+  const { id, name, protocol, capabilities, notes, model, enabled, priority } = provider
+  const status = current ? (providerView === 'routing' ? '主线路' : '当前使用')
+    : !enabled ? '已停用' : route.failover ? '备用' : ''
+  const format = protocol === 'anthropic' ? 'Messages' : capabilities.map(value => value === 'responses' ? 'Responses' : 'Chat').join(' · ')
+  const detail = [format, model, providerView === 'routing' ? `优先级 ${priority}` : '', notes].filter(Boolean).join(' · ')
+  const label = escapeHtml(Array.from(name)[0]?.toLocaleUpperCase() || '↔')
+  return `<article class="provider-card${current ? ' active' : ''}" data-id="${escapeHtml(id)}">
+    <div class="provider-emblem" aria-hidden="true">${label}</div>
+    <div class="provider-info"><h2>${escapeHtml(name)}${status ? ` <span class="badge ${current ? 'good' : ''}">${status}</span>` : ''}</h2>
+      ${providerLink(provider.homepage || provider.baseUrl)}<p>${escapeHtml(detail)}</p></div>
+    <div class="provider-actions">
+      ${current ? '' : action(forCodex ? 'use-codex' : 'primary', providerView === 'routing' ? '设为主线路' : '启用')}
+      ${action('probe', '测试')}${action('edit', '编辑')}
+      <details class="menu provider-menu">
+        <summary class="button icon" aria-label="更多操作" title="更多操作">⋯</summary>
+        <div class="menu-panel">
+          ${action('enabled', enabled ? '停用' : '启用为备用')}
+          ${action('delete', '删除', 'delete')}
+        </div>
+      </details>
+    </div></article>`
 }
 
 function renderProviders() {
+  const isCodex = selectedProtocol === 'openai'
+  const routing = providerView === 'routing'
+  const forCodex = isCodex && !routing
   const route = state.routes[selectedProtocol]
-  const providers = state.providers.filter(item => item.protocol === selectedProtocol)
+  const search = el('provider-search').value.trim().toLowerCase()
+  const providers = state.providers.filter(item => item.protocol === selectedProtocol &&
+    (!forCodex || item.capabilities.includes('responses')))
   providers.sort((a, b) => (a.id !== route.primary) - (b.id !== route.primary) ||
     Number(b.enabled) - Number(a.enabled) || a.priority - b.priority || a.createdAt.localeCompare(b.createdAt))
-  const active = providers.find(item => item.id === route.primary)
-  el('summary').innerHTML = [
-    stat('当前主线路', active?.name ?? '未配置'),
-    stat('已配置线路', providers.length),
-    stat('已启用线路', providers.filter(item => item.enabled).length)
-  ].join('')
+  const activeId = forCodex
+    ? state.codex.mode === 'relay' ? providers.find(item => item.enabled && (route.failover || item.id === route.primary))?.id : undefined
+    : route.primary
+  el('provider-page-title').textContent = `${appNames[selectedProtocol]} ${routing ? '网关路由' : '供应商'}`
+  el('provider-page-description').innerHTML = routing
+    ? '管理固定网关入口使用的主线路和备用线路。'
+    : isCodex ? '选择额度来源后，用 <code>npm run codex</code> 启动新会话。'
+      : '通过 Anthropic 网关接入的请求使用当前线路。'
+  el('routing-controls').hidden = !routing
   el('failover').checked = route.failover
   for (const tab of document.querySelectorAll('[data-protocol]')) {
     tab.setAttribute('aria-pressed', tab.dataset.protocol === selectedProtocol)
   }
-  if (providers.length === 0) {
-    el('providers-list').innerHTML = `<div class="empty"><div class="empty-mark" aria-hidden="true">⇄</div>
-      <h2>还没有 ${protocolNames[selectedProtocol]} 中转站</h2><p>填写上游 Base URL 和鉴权信息以启用转发。</p>
-      <button class="button secondary" data-action="add">添加第一条线路</button></div>`
-    return
+  for (const tab of document.querySelectorAll('[data-provider-view]')) {
+    tab.setAttribute('aria-pressed', tab.dataset.providerView === providerView)
   }
-  const rows = providers.map(item => {
-    const capabilities = item.protocol === 'anthropic' ? 'Messages' : item.capabilities
-      .map(value => value === 'responses' ? 'Responses' : 'Chat').join(' · ')
-    return `<tr data-id="${escapeHtml(item.id)}">
-      <td class="provider-name"><strong>${escapeHtml(item.name)}</strong><small>${escapeHtml(item.baseUrl)}</small></td>
-      <td>${availability(item, route)}</td><td>${capabilities}</td><td>${item.priority}</td>
-      <td><div class="row-actions">
-        ${item.id !== route.primary ? action('primary', item.enabled ? '切换到此线路' : '启用并切换') : ''}
-        ${action('probe', '测试')}${action('edit', '编辑')}${action('enabled', item.enabled ? '停用' : '启用为备用')}
-        ${action('delete', '删除', 'delete')}
-      </div></td>
-    </tr>`
-  }).join('')
-  el('providers-list').innerHTML = `<div class="table-wrap"><table><thead><tr>
-    <th scope="col">中转站</th><th scope="col">状态</th><th scope="col">接口</th>
-    <th scope="col">优先级</th><th scope="col">操作</th></tr></thead><tbody>${rows}</tbody></table></div>`
-}
-
-function renderCodexMode() {
-  const { codex, providers, routes } = state
-  el('codex-mode-current').textContent = codex.mode === 'official' ? '当前 · 官方额度' : '当前 · 中转额度'
-  el('codex-official-model').value = codex.officialModel
-  const choices = providers.filter(item => item.protocol === 'openai' && item.capabilities.includes('responses'))
-  const current = choices.find(item => item.id === routes.openai.primary)
-  const select = el('codex-relay-provider')
-  select.replaceChildren(...choices.map(item => new Option(item.name, item.id)))
-  if (!choices.length) select.add(new Option('先添加支持 Responses 的中转站', ''))
-  select.disabled = !choices.length
-  if (current) select.value = current.id
-  el('codex-use-relay').disabled = !choices.length
-  el('codex-relay-model').value = codex.relayModel || current?.model || choices[0]?.model || ''
+  const matches = providers.filter(item => matchesSearch([item.name, item.homepage, item.baseUrl, item.notes, item.model], search))
+  const cards = matches.map(item => relayCard(item, route, item.id === activeId, forCodex))
+  if (!routing && matchesSearch([isCodex ? 'OpenAI Official ChatGPT 官方' : 'Claude Official Anthropic 官方'], search)) {
+    cards.unshift(officialCard(isCodex))
+  }
+  if ((!providers.length && !search) || !cards.length) {
+    cards.push(search
+      ? '<div class="empty card"><h2>没有匹配的供应商</h2></div>'
+      : `<div class="empty card"><h2>还没有中转供应商</h2>${action('add', '添加供应商')}</div>`)
+  }
+  el('providers-list').innerHTML = cards.join('')
 }
 
 function renderActivity() {
@@ -218,7 +269,6 @@ async function refresh() {
   try {
     state = await request('/state')
     renderProviders()
-    renderCodexMode()
     renderActivity()
     el('login-view').hidden = true
     el('app-view').hidden = false
@@ -237,6 +287,8 @@ function setPage(page) {
     else item.removeAttribute('aria-current')
     el(item.dataset.page + '-page').hidden = !current
   }
+  closeMenus()
+  el('add-provider').hidden = page !== 'providers'
   clearClientLink()
   if (page === 'clients') suggestClientModel()
   if (page === 'activity') refresh().catch(error => notify(error.message, true))
@@ -244,6 +296,8 @@ function setPage(page) {
 
 function setProtocol(protocol) {
   selectedProtocol = protocol
+  el('provider-search').value = ''
+  setPage('providers')
   renderProviders()
 }
 
@@ -257,6 +311,8 @@ function syncFields() {
 
 function fillConnection(connection) {
   el('name').value = connection.name ?? ''
+  el('notes').value = connection.notes ?? ''
+  el('homepage').value = connection.homepage ?? ''
   el('protocol').value = connection.protocol
   el('auth').value = connection.auth ?? (connection.protocol === 'openai' ? 'bearer' : 'x-api-key')
   el('base-url').value = connection.baseUrl ?? ''
@@ -269,22 +325,71 @@ function fillConnection(connection) {
   syncFields()
 }
 
-function editProvider(provider, imported) {
+function editProvider(provider, imported, preset) {
   editing = provider
   el('provider-form').reset()
-  el('dialog-title').textContent = provider ? '编辑中转站' : imported ? '确认导入中转站' : '添加中转站'
+  el('dialog-title').textContent = provider ? '编辑供应商' : imported ? '确认导入供应商' : '添加供应商'
   el('preset-field').hidden = Boolean(provider || imported)
+  el('chosen-preset').textContent = preset?.name ?? '自定义配置'
   el('import-note').hidden = !imported
   el('import-note').textContent = imported?.alternativeCount
     ? `已填入主地址。链接里的 ${imported.alternativeCount} 个候选地址可单独添加为备用线路。`
-    : '确认上游地址后，可保存并立即切换。'
-  fillConnection(provider ?? imported ?? { protocol: selectedProtocol })
+    : '核对连接信息后保存。'
+  fillConnection(provider ?? imported ?? preset ?? { protocol: selectedProtocol })
   el('aliases').value = provider?.aliases ?? ''
   el('priority').value = provider?.priority ?? 10
   el('enabled').checked = provider?.enabled ?? true
   el('form-error').textContent = ''
   el('provider-dialog').showModal()
   el('name').focus()
+}
+
+function renderPresets() {
+  const search = el('preset-search').value.trim().toLowerCase()
+  const choices = Object.entries(presets).filter(([, preset]) => preset.protocol === selectedProtocol &&
+    matchesSearch([preset.name, preset.homepage, preset.baseUrl], search))
+  if (matchesSearch(['自定义配置'], search)) choices.unshift(['custom', { name: '自定义配置' }])
+  el('preset-list').innerHTML = choices.map(([id, preset]) =>
+    `<button class="preset-button" type="button" data-preset="${id}"><strong>${preset.name}</strong>
+      ${preset.baseUrl ? `<small>${escapeHtml(new URL(preset.baseUrl).hostname)}</small>` : ''}</button>`
+  ).join('') || '<p class="muted">没有匹配的预设</p>'
+}
+
+function openPresets() {
+  el('preset-title').textContent = `添加 ${appNames[selectedProtocol]} 供应商`
+  el('preset-search').value = ''
+  renderPresets()
+  el('preset-dialog').showModal()
+  el('preset-search').focus()
+}
+
+async function chooseCodex(options) {
+  await request('/codex-mode', 'PUT', options)
+  await refresh()
+  notify(options.activate === false ? '官方模型已保存。' : '已启用，下一次启动 Codex 时生效。')
+}
+
+function editCodexChoice(provider) {
+  codexChoice = provider ? { mode: 'relay', providerId: provider.id } : { mode: 'official', activate: false }
+  el('codex-choice-title').textContent = provider ? `启用 ${provider.name}` : '编辑 OpenAI Official'
+  const model = el('codex-choice-model')
+  model.required = Boolean(provider)
+  model.value = provider ? provider.model ?? '' : state.codex.officialModel
+  model.placeholder = provider ? '填写中转站支持的模型名' : '留空沿用 Codex 的模型配置'
+  el('codex-choice-error').textContent = ''
+  el('save-codex-choice').textContent = provider ? '保存并启用' : '保存'
+  el('codex-choice-dialog').showModal()
+  model.focus()
+}
+
+function showOfficialLogin() {
+  const isCodex = selectedProtocol === 'openai'
+  el('official-dialog-title').textContent = isCodex ? 'OpenAI Official 登录' : 'Claude Official 登录'
+  el('official-login-copy').textContent = isCodex
+    ? '在服务器的 Relay Switch 目录运行下方命令，按终端提示完成 ChatGPT 登录。'
+    : '在服务器上用 Claude Code 自带的登录流程。官方直连使用该终端的原生配置。'
+  el('official-login-command').textContent = isCodex ? 'npm run codex -- login' : 'claude auth login'
+  el('official-dialog').showModal()
 }
 
 el('login-form').addEventListener('submit', async event => {
@@ -322,35 +427,44 @@ for (const tab of document.querySelectorAll('[data-protocol]')) {
 for (const id of ['refresh-providers', 'refresh-activity']) {
   el(id).addEventListener('click', () => refresh().catch(error => notify(error.message, true)))
 }
-el('add-provider').addEventListener('click', () => editProvider())
-el('codex-relay-provider').addEventListener('change', event => {
-  const provider = state.providers.find(item => item.id === event.target.value)
-  el('codex-relay-model').value = provider?.model ?? ''
+el('add-provider').addEventListener('click', openPresets)
+el('provider-search').addEventListener('input', renderProviders)
+for (const tab of document.querySelectorAll('[data-provider-view]')) {
+  tab.addEventListener('click', () => {
+    providerView = tab.dataset.providerView
+    renderProviders()
+  })
+}
+document.addEventListener('click', event => {
+  closeMenus(event.target.closest('details.menu'))
 })
-el('codex-mode-form').addEventListener('submit', async event => {
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape') closeMenus()
+})
+el('codex-choice-form').addEventListener('submit', async event => {
   event.preventDefault()
   const button = event.submitter
-  const mode = button.name
-  el('codex-mode-error').textContent = ''
+  el('codex-choice-error').textContent = ''
   button.disabled = true
   try {
-    await request('/codex-mode', 'PUT', {
-      mode,
-      providerId: el('codex-relay-provider').value,
-      model: el(mode === 'official' ? 'codex-official-model' : 'codex-relay-model').value.trim()
-    })
-    await refresh()
-    notify('Codex 额度来源已保存，下次启动生效。')
+    await chooseCodex({ ...codexChoice, model: el('codex-choice-model').value.trim() })
+    el('codex-choice-dialog').close()
   } catch (error) {
-    el('codex-mode-error').textContent = error.message
+    el('codex-choice-error').textContent = error.message
   } finally {
-    if (mode === 'official' || !el('codex-relay-provider').disabled) button.disabled = false
+    button.disabled = false
   }
 })
-el('preset').addEventListener('change', event => {
-  const preset = presets[event.target.value]
-  if (preset) fillConnection(preset)
-  else fillConnection({ protocol: selectedProtocol })
+el('preset-search').addEventListener('input', renderPresets)
+el('preset-list').addEventListener('click', event => {
+  const choice = event.target.closest('[data-preset]')
+  if (!choice) return
+  el('preset-dialog').close()
+  editProvider(undefined, undefined, presets[choice.dataset.preset])
+})
+el('change-preset').addEventListener('click', () => {
+  el('provider-dialog').close()
+  openPresets()
 })
 el('import-provider').addEventListener('click', () => {
   el('import-form').reset()
@@ -409,18 +523,23 @@ el('provider-form').addEventListener('submit', async event => {
   const protocol = el('protocol').value
   const provider = {
     name: el('name').value, protocol, baseUrl: el('base-url').value, auth: el('auth').value,
+    homepage: el('homepage').value, notes: el('notes').value,
     apiKey: el('auth').value === 'none' ? '' : el('api-key').value.trim(),
     aliases: el('aliases').value, priority: el('priority').valueAsNumber, enabled: el('enabled').checked,
     activate, appendVersion: el('append-version').checked, model: el('provider-model').value.trim(),
     capabilities: ['responses', 'chat'].filter(capability => el(capability).checked)
   }
+  provider.activateCodex = activate && providerView === 'suppliers' && protocol === 'openai' &&
+    provider.capabilities.includes('responses')
   el('form-error').textContent = ''
   try {
     await request('/providers' + (editing ? '/' + editing.id : ''), editing ? 'PUT' : 'POST', provider)
     el('provider-dialog').close()
     selectedProtocol = protocol
+    if (protocol === 'openai' && !provider.capabilities.includes('responses')) providerView = 'routing'
+    el('provider-search').value = ''
     await refresh()
-    notify(activate ? '已保存并切换到此线路。' : '中转站已保存。')
+    notify(activate ? '已保存并启用供应商。' : '供应商已保存。')
   } catch (error) {
     if (el('provider-dialog').open) el('form-error').textContent = error.message
     else notify(error.message, true)
@@ -433,11 +552,27 @@ el('providers-list').addEventListener('click', async event => {
   const button = event.target.closest('[data-action]')
   if (!button) return
   const { action } = button.dataset
-  if (action === 'add') return editProvider()
-  const id = button.closest('tr')?.dataset.id
+  closeMenus()
+  if (action === 'add') return openPresets()
+  if (action === 'official-login') return showOfficialLogin()
+  if (action === 'edit-official') return editCodexChoice()
+  if (action === 'use-official') {
+    button.disabled = true
+    try {
+      await chooseCodex({ mode: 'official', model: state.codex.officialModel })
+    } catch (error) {
+      notify(error.message, true)
+    } finally {
+      button.disabled = false
+    }
+    return
+  }
+  const id = button.closest('[data-id]')?.dataset.id
   const provider = state.providers.find(item => item.id === id)
   if (!provider) return
   if (action === 'edit') return editProvider(provider)
+  const model = provider.model || (state.routes.openai.primary === id ? state.codex.relayModel : '')
+  if (action === 'use-codex' && !model) return editCodexChoice(provider)
   if (action === 'delete') {
     removing = provider.id
     el('delete-message').textContent = `删除「${provider.name}」及其上游配置？`
@@ -447,6 +582,7 @@ el('providers-list').addEventListener('click', async event => {
   const path = '/providers/' + id
   button.disabled = true
   try {
+    if (action === 'use-codex') return await chooseCodex({ mode: 'relay', providerId: id, model })
     if (action === 'probe') {
       const probe = await request(path + '/probe', 'POST')
       const result = probe.status ? `HTTP ${probe.status}` : '连接失败或超时'

@@ -47,10 +47,10 @@ grep '^ADMIN_TOKEN=' .env
 
 ## 切换服务器上 Codex 的额度来源
 
-适用于 Codex CLI 和 Relay Switch 在同一台服务器上运行的安装。「中转站」页顶部的「服务器 Codex 额度」会保存下一次启动采用的模式。
+适用于 Codex CLI 和 Relay Switch 在同一台服务器上运行的安装。顶部选择「Codex」，在「供应商」视图中点卡片上的「启用」，即可选择下一次启动采用的额度来源。
 
-- **使用官方额度**。Codex 直接连接 ChatGPT，使用当前 Linux 用户登录的 ChatGPT 账号额度。首次登录时，在服务器的 Relay Switch 目录运行 `npm run codex -- login`，按 Codex 提示完成设备授权。已有 ChatGPT 登录可以直接使用。如果以前配置过中转专用模型，可在网页填入官方账号支持的模型，或启动后用 Codex 的 `/model` 选择。
-- **使用中转额度**。选择一条支持 Responses 的线路，填写其支持的模型名，再点「使用中转额度」。Codex 会连本机网关，请求使用所选上游的 API Key。如果为 OpenAI 入口开启了自动故障切换，请求也可能使用备用线路的 API Key。
+- **OpenAI Official 卡片**使用当前 Linux 用户登录的 ChatGPT 账号额度。首次登录时，在服务器的 Relay Switch 目录运行 `npm run codex -- login`，按 Codex 提示完成设备授权。可在卡片上点「编辑」设置官方模型，也可启动后用 Codex 的 `/model` 选择。
+- **中转卡片**通过本机网关使用所选上游的 API Key 和额度。首次启用时，如供应商还没有默认模型，页面会提示填写。网关的自动故障切换会按配置尝试备用线路。
 
 每次切换后启动一个新的 Codex 会话。在 Relay Switch 目录中运行 `npm run codex`。如果要从自己的代码项目目录启动，用 Relay Switch 的实际路径执行 `node /path/to/relay-switch/codex.mjs`。启动时终端会显示本次额度来源。
 
@@ -58,10 +58,10 @@ grep '^ADMIN_TOKEN=' .env
 
 ## 添加中转站
 
-1. 进入「中转站」，选择「添加中转站」，或粘贴中转站网站提供的 `ccswitch://` 供应商链接，点「预览配置」。自定义表单也提供 OpenAI、Anthropic 和 DeepSeek 官方地址预设。
+1. 在顶部选择 Codex 或 Claude Code，点右侧加号。在预设页选择自定义配置或 OpenAI API、Anthropic API、DeepSeek、Kimi Code 等适用的预设。也可以点「导入 CC Switch 链接」，粘贴中转站网站提供的 `ccswitch://` 供应商链接。
 2. 核对名称、上游 Base URL、鉴权方式和上游 API Key。手动添加时默认自动补齐 `/v1`。如果上游文档给出的 Base URL 需要直接拼接 `/responses` 或 `/chat/completions`，关闭「自动补齐上游 /v1 前缀」。
 3. 对 OpenAI 线路勾选它实际支持的接口。Codex 使用 Responses。只提供 Chat Completions 的上游可用于对应的 OpenAI 兼容客户端。
-4. 点击「保存并切换」后，新请求立即转到这条线路。对已保存线路直接点「切换到此线路」，停用的线路可点「启用并切换」。备用优先级数字越小越先尝试。
+4. 点「保存并启用」或在卡片上点「启用」。Codex 的额度来源会在下次通过启动器运行时生效。「网关路由」视图可以单独管理网关的主线路和自动故障切换，备用优先级数字越小越先尝试。
 5. 点击「测试」检查上游的模型列表接口。部分中转站只提供推理接口，模型列表测试与实际推理可用性需分别验证。
 
 链接导入可读取 Claude Code 的内嵌环境配置，以及 Codex 常用的内嵌 TOML 供应商表。网关只提取供应商连接、接口和模型字段。多个候选地址可以单独添加为备用线路。客户端继续使用网关的固定 Base URL，只有经过网关的请求才会随控制台切换。 [CC Switch 官方链接生成器](https://ccswitch.io/deplink)

@@ -51,6 +51,30 @@ function parseAliases(input) {
   return [...aliases]
 }
 
+function parseHomepage(value) {
+  if (typeof value !== 'string' || value.length > 1000) invalid('供应商官网地址无效。')
+  if (!value.trim()) return ''
+  try {
+    const url = new URL(value.trim())
+    if (['http:', 'https:'].includes(url.protocol) && !url.username && !url.password) return url.href
+  } catch {
+    // Show the same validation message for malformed or unsupported URLs.
+  }
+  invalid('供应商官网应为 HTTP(S) 地址，且不能含登录凭据。')
+}
+
+function switchCodexTo(data, provider, model) {
+  if (provider.protocol !== 'openai' || !provider.capabilities.includes('responses')) {
+    invalid('请为 Codex 选择支持 Responses 的中转站。')
+  }
+  const relayModel = model || provider.model
+  if (!relayModel) invalid('请输入该中转站支持的模型名。')
+  provider.enabled = true
+  provider.model = relayModel
+  data.routes.openai.primary = provider.id
+  data.codex = { ...defaultCodex, ...data.codex, mode: 'relay', relayModel }
+}
+
 export async function openStore(dir, key) {
   await mkdir(dir, { recursive: true, mode: 0o700 })
   const filename = join(dir, 'settings.json')
@@ -154,14 +178,16 @@ export async function openStore(dir, key) {
     async save(input, id) {
       if (!input || typeof input !== 'object') invalid('中转站配置无效。')
       const { protocol, auth, enabled, priority, apiKey = '', aliases = '' } = input
-      const { activate = false, appendVersion = true, model = '' } = input
+      const { activate = false, activateCodex = false, appendVersion = true, model = '', notes } = input
       const name = typeof input.name === 'string' ? input.name.trim() : ''
       if (!name || name.length > 80) invalid('中转站名称必须为 1–80 个字符。')
       if (!protocols.includes(protocol)) invalid('请选择有效的协议。')
       if (!authModes.includes(auth)) invalid('请选择有效的鉴权方式。')
       if (typeof enabled !== 'boolean') invalid('缺少启用状态。')
-      if (typeof activate !== 'boolean' || typeof appendVersion !== 'boolean') invalid('路由设置无效。')
+      if (typeof activate !== 'boolean' || typeof activateCodex !== 'boolean' ||
+          typeof appendVersion !== 'boolean') invalid('路由设置无效。')
       if (typeof model !== 'string' || model.length > 160 || /[\x00-\x20\x7f]/.test(model)) invalid('模型名无效。')
+      if (notes !== undefined && (typeof notes !== 'string' || notes.length > 240)) invalid('备注最多 240 个字符。')
       if (!Number.isInteger(priority) || priority < 1 || priority > 999) invalid('优先级必须为 1–999 的整数。')
       if (typeof apiKey !== 'string' || apiKey.length > 4096 || /[^\x21-\x7e]/.test(apiKey)) {
         invalid('上游密钥须为不含空格的可见 ASCII 字符。')
@@ -172,6 +198,7 @@ export async function openStore(dir, key) {
         invalid('请选择上游支持的 OpenAI 接口。')
       }
       const baseUrl = parseBaseUrl(input.baseUrl)
+      const homepage = input.homepage === undefined ? undefined : parseHomepage(input.homepage)
       const mapping = parseAliases(aliases)
       const providerId = id ?? randomUUID()
       await update(next => {
@@ -184,12 +211,15 @@ export async function openStore(dir, key) {
         const provider = {
           id: providerId, name, protocol, baseUrl, auth, enabled: enabled || activate, priority, secret,
           appendVersion, model,
+          homepage: homepage ?? previous?.homepage ?? '',
+          notes: notes?.trim() ?? previous?.notes ?? '',
           aliases: mapping, capabilities: [...new Set(capabilities)],
           createdAt: previous?.createdAt ?? new Date().toISOString()
         }
         next.providers = next.providers.filter(item => item.id !== providerId)
         next.providers.push(provider)
-        if (activate) next.routes[protocol].primary = providerId
+        if (activateCodex) switchCodexTo(next, provider, model)
+        else if (activate) next.routes[protocol].primary = providerId
         for (const group of protocols) repairPrimary(next, group)
       })
       return providerId
@@ -216,26 +246,17 @@ export async function openStore(dir, key) {
         next.routes[provider.protocol].primary = id
       })
     },
-    setCodexMode({ mode, model = '', providerId }) {
-      if (!['official', 'relay'].includes(mode) || typeof model !== 'string' ||
+    setCodexMode({ mode, model = '', providerId, activate = true }) {
+      if (!['official', 'relay'].includes(mode) || typeof activate !== 'boolean' || typeof model !== 'string' ||
           model.length > 160 || /[\x00-\x20\x7f]/.test(model)) {
         invalid('Codex 模式或模型名称无效。')
       }
       return update(next => {
-        const codex = { ...defaultCodex, ...next.codex, mode }
         if (mode === 'official') {
-          codex.officialModel = model
+          next.codex = { ...defaultCodex, ...next.codex, officialModel: model, ...(activate ? { mode } : {}) }
         } else {
-          const provider = find(providerId, next)
-          if (provider.protocol !== 'openai' || !provider.capabilities.includes('responses')) {
-            invalid('请为 Codex 选择支持 Responses 的中转站。')
-          }
-          codex.relayModel = model || provider.model || ''
-          if (!codex.relayModel) invalid('请输入该中转站支持的模型名。')
-          provider.enabled = true
-          next.routes.openai.primary = providerId
+          switchCodexTo(next, find(providerId, next), model)
         }
-        next.codex = codex
       })
     },
     setFailover(protocol, failover) {

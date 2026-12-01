@@ -261,6 +261,8 @@ test('Codex 额度来源独立保存，官方启动不携带网关或 API Key', 
   assert.match(relay.config.join(' '), /http:\/\/127\.0\.0\.1:8787\/openai\/v1/)
   assert.equal(relay.env.RELAY_SWITCH_CODEX_KEY, config.relayToken)
   assert.ok(!relay.config.join(' ').includes(config.relayToken))
+  await admin('/codex-mode', 'PUT', { mode: 'official', model: 'official-model', activate: false })
+  assert.equal((await admin('/state')).codex.mode, 'relay')
   await admin('/codex-mode', 'PUT', { mode: 'official', model: 'official-model' })
   const switched = await admin('/state')
   assert.equal(switched.codex.mode, 'official')
@@ -268,4 +270,15 @@ test('Codex 额度来源独立保存，官方启动不携带网关或 API Key', 
   const official = codexInvocation(switched.codex, deployment, env)
   assert.match(official.config.join(' '), /chatgpt\.com\/backend-api\/codex/)
   assert.deepEqual(official.env, {})
+
+  const { id: next } = await admin('/providers', 'POST', {
+    name: '新线路', protocol: 'openai', auth: 'none', baseUrl: 'https://relay.example.com/v1',
+    homepage: 'https://relay.example.com/account', notes: '公司套餐',
+    enabled: false, priority: 10, capabilities: ['responses'], model: 'new-model', activateCodex: true
+  })
+  const activated = await admin('/state')
+  assert.equal(activated.codex.mode, 'relay')
+  assert.equal(activated.codex.relayModel, 'new-model')
+  assert.equal(activated.routes.openai.primary, next)
+  assert.equal(activated.providers.find(item => item.id === next).homepage, 'https://relay.example.com/account')
 })

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#142d2b">
+  <meta name="theme-color" content="#fafafa">
   <title>Relay Switch · 中转管理</title>
   <link rel="stylesheet" href="/style.css">
   <script defer src="/app.js"></script>
@@ -24,64 +24,49 @@
   </main>
 
   <div id="app-view" class="shell" hidden>
-    <aside class="sidebar">
-      <div class="brand"><span class="brand-mark" aria-hidden="true">⇄</span><span>Relay Switch</span></div>
-      <nav aria-label="控制台导航">
-        <button class="nav-item current" data-page="providers" aria-current="page"><span aria-hidden="true">≋</span> 中转站</button>
-        <button class="nav-item" data-page="clients"><span aria-hidden="true">⌁</span> 客户端接入</button>
-        <button class="nav-item" data-page="activity"><span aria-hidden="true">▤</span> 请求记录</button>
-      </nav>
-      <button id="logout" class="nav-item logout"><span aria-hidden="true">↪</span> 退出登录</button>
-    </aside>
-
+    <header class="topbar">
+      <button class="brand brand-home" data-page="providers" aria-current="page">Relay Switch</button>
+      <div class="header-controls">
+        <nav class="tabs app-tabs" aria-label="应用">
+          <button data-protocol="anthropic" aria-pressed="false"><span class="claude-glyph" aria-hidden="true">✳</span> Claude Code</button>
+          <button data-protocol="openai" aria-pressed="true"><span class="codex-glyph" aria-hidden="true">›_</span> Codex</button>
+        </nav>
+        <nav class="header-tools" aria-label="工具">
+          <button class="nav-item" data-page="clients">客户端接入</button>
+          <button class="nav-item" data-page="activity">请求记录</button>
+          <details class="menu settings-menu">
+            <summary class="button icon" aria-label="设置" title="设置">⚙</summary>
+            <div class="menu-panel">
+              <span class="server-status" id="server-status"><i></i>网关在线</span>
+              <button type="button" id="logout">退出登录</button>
+            </div>
+          </details>
+        </nav>
+        <button class="add-button" type="button" id="add-provider" aria-label="添加供应商" title="添加供应商">+</button>
+      </div>
+    </header>
     <main class="workspace">
-      <div class="topbar"><span>服务器控制台</span><span class="server-status" id="server-status"><i></i>网关在线</span></div>
       <div class="content">
         <section id="providers-page">
           <div class="page-head">
-            <div><h1>中转站</h1><p>管理上游地址、密钥和路由顺序。</p></div>
+            <div><h1 id="provider-page-title">Codex 供应商</h1><p id="provider-page-description"></p></div>
             <div class="page-actions">
               <button class="button secondary" id="import-provider">导入 CC Switch 链接</button>
-              <button class="button primary" id="add-provider"><span aria-hidden="true">＋</span> 添加中转站</button>
             </div>
           </div>
-          <section class="card client-card codex-card" aria-labelledby="codex-mode-title">
-            <header><h2 id="codex-mode-title">服务器 Codex 额度</h2><span class="badge good" id="codex-mode-current"></span></header>
-            <form id="codex-mode-form" novalidate>
-              <div class="codex-mode-options">
-                <div class="codex-mode-option">
-                  <h3>OpenAI Official</h3>
-                  <p>使用服务器上登录的 ChatGPT 账号。</p>
-                  <div class="field"><label for="codex-official-model">官方模型（选填）</label><input id="codex-official-model" maxlength="160" placeholder="沿用 Codex 当前模型配置"></div>
-                  <button class="button secondary" name="official" type="submit">使用官方额度</button>
-                </div>
-                <div class="codex-mode-option">
-                  <h3>中转站</h3>
-                  <p>使用所选中转站的 API Key 和额度。</p>
-                  <div class="field"><label for="codex-relay-provider">Codex 中转站</label><select id="codex-relay-provider"></select></div>
-                  <div class="field"><label for="codex-relay-model">中转模型</label><input id="codex-relay-model" maxlength="160" placeholder="填写中转站支持的模型名"></div>
-                  <button class="button secondary" name="relay" type="submit" id="codex-use-relay">使用中转额度</button>
-                </div>
-              </div>
-              <p class="codex-mode-note">切换后，在服务器项目目录用 <code>npm run codex</code> 启动新会话。官方账号首次登录用 <code>npm run codex -- login</code>。</p>
-              <p id="codex-mode-error" class="error" role="alert"></p>
-            </form>
-          </section>
-          <div id="summary" class="summary" aria-label="中转站概览"></div>
-          <section class="card">
-            <div class="card-toolbar">
-              <div class="tabs" role="group" aria-label="协议">
-                <button data-protocol="openai" aria-pressed="true">OpenAI</button>
-                <button data-protocol="anthropic" aria-pressed="false">Anthropic</button>
-              </div>
-              <button class="button secondary" id="refresh-providers">刷新</button>
+          <div class="provider-toolbar">
+            <div class="tabs" role="group" aria-label="供应商视图">
+              <button data-provider-view="suppliers" aria-pressed="true">供应商</button>
+              <button data-provider-view="routing" aria-pressed="false">网关路由</button>
             </div>
-            <div class="route-row">
-              <div><label for="failover">自动故障切换</label><p>主线路超时、限流或返回服务器错误时，按优先级尝试备用线路。</p></div>
-              <input id="failover" class="toggle" type="checkbox" role="switch">
-            </div>
-            <div id="providers-list"></div>
-          </section>
+            <label class="provider-search"><span class="sr-only">搜索供应商</span><input id="provider-search" type="search" placeholder="搜索供应商"></label>
+            <button class="button secondary" id="refresh-providers">刷新</button>
+          </div>
+          <div class="route-row card" id="routing-controls" hidden>
+            <div><label for="failover">自动故障切换</label><p>主线路超时、限流或返回服务器错误时，按优先级尝试备用线路。</p></div>
+            <input id="failover" class="toggle" type="checkbox" role="switch">
+          </div>
+          <div id="providers-list" class="provider-list" aria-label="供应商列表"></div>
         </section>
 
         <section id="clients-page" hidden>
@@ -124,19 +109,43 @@
     </main>
   </div>
 
-  <dialog id="provider-dialog" aria-labelledby="dialog-title">
-    <form id="provider-form">
-      <header class="dialog-header"><h2 id="dialog-title">添加中转站</h2><button type="button" class="button icon" data-close="provider-dialog" aria-label="关闭">×</button></header>
+  <dialog id="preset-dialog" class="editor-dialog" aria-labelledby="preset-title">
+    <header class="dialog-header"><h2 id="preset-title">添加供应商</h2><button type="button" class="button icon" data-close="preset-dialog" aria-label="关闭">×</button></header>
+    <div class="dialog-body">
+      <div class="field"><label for="preset-search">预设供应商</label><input id="preset-search" type="search" placeholder="搜索名称或域名"></div>
+      <div class="preset-grid" id="preset-list"></div>
+    </div>
+    <footer class="dialog-footer"><button type="button" class="button secondary" data-close="preset-dialog">返回供应商列表</button></footer>
+  </dialog>
+
+  <dialog id="codex-choice-dialog" aria-labelledby="codex-choice-title">
+    <form id="codex-choice-form">
+      <header class="dialog-header"><h2 id="codex-choice-title">启用供应商</h2><button type="button" class="button icon" data-close="codex-choice-dialog" aria-label="关闭">×</button></header>
       <div class="dialog-body">
-        <div class="field" id="preset-field">
-          <label for="preset">供应商预设</label>
-          <select id="preset"><option value="">自定义中转站</option>
-            <option value="openai">OpenAI 官方</option><option value="anthropic">Anthropic 官方</option>
-            <option value="deepseek-openai">DeepSeek（OpenAI 格式）</option><option value="deepseek-claude">DeepSeek（Anthropic 格式）</option>
-          </select>
-        </div>
+        <div class="field"><label for="codex-choice-model">模型名</label><input id="codex-choice-model" maxlength="160"></div>
+        <p id="codex-choice-error" class="error" role="alert"></p>
+      </div>
+      <footer class="dialog-footer"><button type="button" class="button secondary" data-close="codex-choice-dialog">取消</button><button type="submit" class="button primary" id="save-codex-choice">保存并启用</button></footer>
+    </form>
+  </dialog>
+
+  <dialog id="official-dialog" aria-labelledby="official-dialog-title">
+    <header class="dialog-header"><h2 id="official-dialog-title">官方登录</h2><button type="button" class="button icon" data-close="official-dialog" aria-label="关闭">×</button></header>
+    <div class="dialog-body"><p id="official-login-copy"></p><pre><code id="official-login-command"></code></pre></div>
+    <footer class="dialog-footer"><button type="button" class="button secondary" data-close="official-dialog">关闭</button></footer>
+  </dialog>
+
+  <dialog id="provider-dialog" class="editor-dialog" aria-labelledby="dialog-title">
+    <form id="provider-form">
+      <header class="dialog-header"><h2 id="dialog-title">添加供应商</h2><button type="button" class="button icon" data-close="provider-dialog" aria-label="关闭">×</button></header>
+      <div class="dialog-body">
+        <div class="preset-choice" id="preset-field" hidden><span id="chosen-preset"></span><button class="button secondary" id="change-preset" type="button">更换预设</button></div>
         <p id="import-note" class="import-note" hidden></p>
-        <div class="field"><label for="name">名称</label><input id="name" required maxlength="80" placeholder="例如：东京线路"></div>
+        <div class="field-row">
+          <div class="field"><label for="name">供应商名称</label><input id="name" required maxlength="80" placeholder="例如：东京线路"></div>
+          <div class="field"><label for="notes">备注</label><input id="notes" maxlength="240" placeholder="例如：备用套餐"></div>
+        </div>
+        <div class="field"><label for="homepage">官网链接（选填）</label><input id="homepage" type="url" maxlength="1000" placeholder="https://relay.example.com"></div>
         <div class="field-row">
           <div class="field"><label for="protocol">协议</label><select id="protocol"><option value="openai">OpenAI</option><option value="anthropic">Anthropic</option></select></div>
           <div class="field"><label for="auth">上游鉴权</label><select id="auth"><option value="bearer">Bearer 令牌</option><option value="x-api-key">x-api-key</option><option value="none">无需密钥</option></select></div>
@@ -157,7 +166,7 @@
         </div>
         <p id="form-error" class="error" role="alert"></p>
       </div>
-      <footer class="dialog-footer"><button type="button" class="button secondary" data-close="provider-dialog">取消</button><button type="submit" class="button secondary">保存</button><button type="submit" class="button primary" id="save-and-switch">保存并切换</button></footer>
+      <footer class="dialog-footer"><button type="button" class="button secondary" data-close="provider-dialog">取消</button><button type="submit" class="button secondary">保存</button><button type="submit" class="button primary" id="save-and-switch">保存并启用</button></footer>
     </form>
   </dialog>
 

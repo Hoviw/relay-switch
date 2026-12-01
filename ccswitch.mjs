@@ -98,6 +98,7 @@ export function parseProviderLink(value) {
   const defaultAuth = new URL(baseUrl).hostname === 'api.anthropic.com' ? 'x-api-key' : 'bearer'
   return {
     ...format, name, baseUrl, apiKey, model,
+    homepage: params.get('homepage') ?? '', notes: params.get('notes') ?? '',
     auth: format.protocol === 'openai' ? 'bearer' : config.auth ?? defaultAuth,
     alternativeCount: alternatives.length
   }
