@@ -7,6 +7,7 @@
   "scripts": {
     "init": "node setup.mjs",
     "start": "node server.mjs",
+    "restart": "node restart.mjs",
     "codex": "node codex.mjs",
     "codex:install": "node codex-shell.mjs",
     "test": "node --test"

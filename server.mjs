@@ -43,7 +43,7 @@ async function readJson(req) {
   }
 }
 
-function configFromEnvironment(env) {
+export function configFromEnvironment(env) {
   const adminToken = env.ADMIN_TOKEN
   const relayToken = env.RELAY_TOKEN
   if (![adminToken, relayToken].every(value => /^[\x21-\x7e]{32,256}$/.test(value ?? '')) ||
@@ -243,6 +243,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     })
     server.listen(config.port, config.host, () => {
       console.log(`Relay Switch 已监听 http://${config.host}:${config.port}`)
+      if (process.connected) process.send({ ready: true })
     })
     for (const signal of ['SIGINT', 'SIGTERM']) {
       process.once(signal, () => {

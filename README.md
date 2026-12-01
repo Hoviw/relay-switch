@@ -43,7 +43,15 @@ grep '^ADMIN_TOKEN=' .env
 
 ### 更新现有安装
 
-如果服务器使用 Git 克隆了项目，在该目录运行 `git pull --ff-only`。Docker Compose 部署随后运行 `docker compose up -d --build`，直接运行的部署则重启 Node 进程。更新时继续使用原有的 `.env` 和数据目录。
+Linux 上用 `git clone` 和 `npm start` 部署时，在项目目录用原启动用户执行以下命令。
+
+```bash
+git pull --ff-only && npm restart
+```
+
+以后只重启服务时执行 `npm restart`。命令会接管该目录下的旧进程，等待它退出，再后台启动服务。日志写入 `relay-switch.log`。
+
+Docker Compose 部署在拉取更新后运行 `docker compose up -d --build`。
 
 ## 切换服务器上 Codex 的额度来源
 
