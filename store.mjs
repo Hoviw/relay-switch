@@ -157,14 +157,19 @@ export async function openStore(dir, key) {
     }
   }
 
+  function getCodexMode() {
+    return state.codex ?? defaultCodex
+  }
+
   return {
+    getCodexMode,
     publicSnapshot() {
       const providers = state.providers.map(({ secret, aliases, ...provider }) => ({
         ...provider,
         hasKey: Boolean(secret),
         aliases: aliases.map(([from, to]) => `${from}=${to}`).join('\n')
       }))
-      return { providers, routes: state.routes, codex: state.codex ?? defaultCodex }
+      return { providers, routes: state.routes, codex: getCodexMode() }
     },
     getProvider: find,
     getKey: decrypt,

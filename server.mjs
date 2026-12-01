@@ -5,6 +5,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { openStore, RequestError } from './store.mjs'
 import { getEndpoint, probeProvider, readBody, relayRequest } from './proxy.mjs'
 import { buildGatewayLink, parseProviderLink } from './ccswitch.mjs'
+import { codexControlToken, codexStatePath } from './codex-control.mjs'
 
 const sessionLifetime = 12 * 60 * 60 * 1000
 const assets = {
@@ -69,6 +70,7 @@ export async function makeServer(config) {
   const store = await openStore(config.dataDir, config.key)
   const adminToken = Buffer.from(config.adminToken)
   const relayToken = Buffer.from(config.relayToken)
+  const controlToken = Buffer.from(codexControlToken(config.key))
   const sessions = new Map()
   const recent = []
   const totals = { calls: 0, success: 0, fallback: 0 }
@@ -177,6 +179,18 @@ export async function makeServer(config) {
       const path = queryIndex < 0 ? req.url : req.url.slice(0, queryIndex)
       const search = queryIndex < 0 ? '' : req.url.slice(queryIndex)
       if (path === '/healthz' && req.method === 'GET') return sendJson(res, 200, { ok: true })
+      if (path === codexStatePath && req.method === 'GET') {
+        if (!equals(req.headers['x-relay-codex'], controlToken)) {
+          throw new RequestError(401, 'Codex 启动器与当前 Relay Switch 实例的配置不匹配。')
+        }
+        const codex = store.getCodexMode()
+        const provider = codex.mode === 'relay' ? store.candidates('openai', 'responses')[0] : undefined
+        const relayReady = equals(req.headers['x-api-key'], relayToken)
+        if (codex.mode === 'relay' && !relayReady) {
+          throw new RequestError(401, 'Codex 启动器的 RELAY_TOKEN 与当前 Relay Switch 实例不一致。')
+        }
+        return sendJson(res, 200, { ...codex, providerName: provider?.name ?? null })
+      }
       if (path === '/favicon.ico' && req.method === 'GET') {
         res.writeHead(204)
         return res.end()

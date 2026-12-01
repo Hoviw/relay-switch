@@ -1,12 +1,10 @@
 import { spawn, spawnSync } from 'node:child_process'
 import { readFile } from 'node:fs/promises'
 import { isIP } from 'node:net'
-import { resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { parseEnv } from 'node:util'
-import { openStore } from './store.mjs'
+import { codexControlToken, codexStatePath } from './codex-control.mjs'
 
-const projectDir = fileURLToPath(new URL('./', import.meta.url))
 const relayKey = 'RELAY_SWITCH_CODEX_KEY'
 const providerId = 'relay_switch_server'
 const officialConfig = [
@@ -25,6 +23,40 @@ function argsForConfig(fields) {
   return fields.flatMap(([key, value]) => ['-c', key + '=' + value])
 }
 
+function gatewayOrigin(deployment) {
+  const port = Number(deployment.APP_PORT ?? 8787)
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('APP_PORT 无效。')
+  const bound = deployment.APP_HOST ?? '127.0.0.1'
+  const host = bound === '0.0.0.0' ? '127.0.0.1' : bound === '::' ? '::1' : bound
+  if (!isIP(host) && !/^[a-z\d][a-z\d.-]*$/i.test(host)) throw new Error('APP_HOST 无效。')
+  const address = isIP(host) === 6 ? `[${host}]` : host
+  return `http://${address}:${port}`
+}
+
+export async function liveCodexMode(deployment) {
+  const origin = gatewayOrigin(deployment)
+  const key = deployment.STORE_KEY
+  if (!/^[a-f\d]{64}$/i.test(key ?? '')) throw new Error('缺少有效的 STORE_KEY，请检查启动器对应项目的 .env。')
+  const headers = { 'x-relay-codex': codexControlToken(Buffer.from(key, 'hex')) }
+  if (deployment.RELAY_TOKEN) headers['x-api-key'] = deployment.RELAY_TOKEN
+  let response
+  try {
+    response = await fetch(origin + codexStatePath, {
+      headers, redirect: 'error', signal: AbortSignal.timeout(5000)
+    })
+  } catch {
+    throw new Error(`无法连接 Relay Switch 服务（${origin}）。请检查它是否运行，以及 APP_HOST、APP_PORT 是否一致。`)
+  }
+  if (response.status === 404) throw new Error(`Relay Switch（${origin}）还在运行旧版，请从更新后的部署目录重启服务。`)
+  const settings = await response.json().catch(() => null)
+  if (!response.ok) {
+    const reason = response.status === 401 ? settings?.error?.message : null
+    throw new Error(`${reason || '无法读取 Codex 的额度来源。'} 服务地址 ${origin}。`)
+  }
+  if (!['official', 'relay'].includes(settings?.mode)) throw new Error(`无法确认 ${origin} 上运行的是 Relay Switch。`)
+  return settings
+}
+
 export function codexInvocation(settings, deployment, env) {
   const childEnv = { ...env }
   for (const key of excludedEnv) delete childEnv[key]
@@ -34,14 +66,11 @@ export function codexInvocation(settings, deployment, env) {
     return { config: argsForConfig(config), env: childEnv }
   }
 
-  const port = Number(deployment.APP_PORT ?? 8787)
-  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('APP_PORT 无效。')
-  const bound = deployment.APP_HOST ?? '127.0.0.1'
-  const host = bound === '0.0.0.0' ? '127.0.0.1' : bound === '::' ? '::1' : bound
-  const address = isIP(host) === 6 ? `[${host}]` : host
-  const endpoint = `http://${address}:${port}/openai/v1`
+  const origin = gatewayOrigin(deployment)
+  const endpoint = origin + '/openai/v1'
   if (!deployment.RELAY_TOKEN || !settings.relayModel) throw new Error('中转模式缺少网关令牌或模型。')
   childEnv[relayKey] = deployment.RELAY_TOKEN
+  const host = new URL(origin).hostname.replace(/^\[|\]$/g, '')
   const directHosts = [childEnv.NO_PROXY, childEnv.no_proxy, host].filter(Boolean).join(',')
   childEnv.NO_PROXY = directHosts
   childEnv.no_proxy = directHosts
@@ -91,19 +120,15 @@ async function main(args) {
     if (error.code !== 'ENOENT') throw error
   }
   const deployment = { ...file, ...process.env }
-  if (!/^[a-f\d]{64}$/i.test(deployment.STORE_KEY ?? '')) {
-    throw new Error('缺少 Relay Switch 的 STORE_KEY，请检查项目目录的 .env。')
-  }
-  const store = await openStore(resolve(projectDir, deployment.DATA_DIR ?? 'data'), Buffer.from(deployment.STORE_KEY, 'hex'))
-  const { codex } = store.publicSnapshot()
+  const codex = await liveCodexMode(deployment)
   let description = 'Codex · ChatGPT 官方额度'
   if (codex.mode === 'relay') {
-    const [provider] = store.candidates('openai', 'responses')
-    if (!provider) throw new Error('当前没有可用于 Codex 的中转线路，请在网页选一条支持 Responses 的线路。')
-    description = `Codex · 中转额度 · ${provider.name} · ${codex.relayModel}`
+    if (!codex.providerName) throw new Error('当前没有可用于 Codex 的中转线路，请在网页选一条支持 Responses 的线路。')
+    description = `Codex · 中转额度 · ${codex.providerName} · ${codex.relayModel}`
   }
   if (args[0] === '--relay-status') {
     console.log(description)
+    console.log(`Relay Switch · ${gatewayOrigin(deployment)}`)
     return 0
   }
   const { config, env } = codexInvocation(codex, deployment, process.env)

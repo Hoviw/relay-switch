@@ -61,7 +61,9 @@ codex --relay-status
 codex
 ```
 
-安装命令在 Bash 配置中加入调用项目启动器的 `codex` 函数。Zsh 使用 `npm run codex:install -- zsh`，再按提示加载配置。原来通过 `npm run codex` 的方式也可使用。在中转模式下发一条新消息，可以在网页的「请求记录」确认实际收到该请求的线路。
+安装命令在 Bash 配置中加入调用项目启动器的 `codex` 函数。Zsh 使用 `npm run codex:install -- zsh`，再按提示加载配置。原来通过 `npm run codex` 的方式也可使用。
+
+`codex --relay-status` 向正在运行的 Relay Switch 查询网页保存的额度来源，并显示它连接的服务地址。如果终端提示服务版本旧或配置不匹配，从对应的部署目录重启服务，并用 `type codex` 检查终端函数指向的项目目录。在中转模式下发一条新消息，可以在网页的「请求记录」确认实际收到该请求的线路。
 
 网页保存的是启动选项。启动器用当前 Linux 用户的 Codex 原生登录，并通过单次启动参数选择连接方式。 [Codex 登录说明](https://learn.chatgpt.com/docs/auth#login-on-headless-devices)
 

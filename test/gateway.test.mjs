@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { makeServer } from '../server.mjs'
-import { codexInvocation } from '../codex.mjs'
+import { codexInvocation, liveCodexMode } from '../codex.mjs'
 
 async function listen(t, server) {
   server.listen(0, '127.0.0.1')
@@ -245,8 +245,13 @@ experimental_bearer_token = "mock+key"`
 })
 
 test('Codex 额度来源独立保存，官方启动不携带网关或 API Key', async t => {
-  const { admin, config, provider } = await fixture(t)
+  const { url, admin, config, provider } = await fixture(t)
+  const deployment = {
+    APP_HOST: '0.0.0.0', APP_PORT: new URL(url).port,
+    STORE_KEY: config.key.toString('hex'), RELAY_TOKEN: config.relayToken
+  }
   assert.equal((await admin('/state')).codex.mode, 'official')
+  assert.equal((await liveCodexMode(deployment)).mode, 'official')
   const id = await provider('http://127.0.0.1:9', {
     capabilities: ['responses'], enabled: false, model: 'relay-model'
   })
@@ -256,9 +261,13 @@ test('Codex 额度来源独立保存，官方启动不携带网关或 API Key', 
   assert.equal(state.codex.relayModel, 'relay-model')
   assert.equal(state.routes.openai.primary, id)
   const env = { OPENAI_API_KEY: 'fake-api', CODEX_ACCESS_TOKEN: 'fake-access', STORE_KEY: 'fake-store' }
-  const deployment = { APP_HOST: '0.0.0.0', RELAY_TOKEN: config.relayToken }
+  assert.deepEqual(await liveCodexMode({ ...deployment, DATA_DIR: 'a-different-checkout' }), {
+    mode: 'relay', officialModel: '', relayModel: 'relay-model', providerName: '测试线路'
+  })
+  await assert.rejects(liveCodexMode({ ...deployment, STORE_KEY: '00'.repeat(32) }), /配置不匹配/)
+  await assert.rejects(liveCodexMode({ ...deployment, RELAY_TOKEN: 'wrong' }), /RELAY_TOKEN/)
   const relay = codexInvocation(state.codex, deployment, env)
-  assert.match(relay.config.join(' '), /http:\/\/127\.0\.0\.1:8787\/openai\/v1/)
+  assert.ok(relay.config.join(' ').includes(url + '/openai/v1'))
   assert.equal(relay.env.RELAY_SWITCH_CODEX_KEY, config.relayToken)
   assert.ok(!relay.config.join(' ').includes(config.relayToken))
   await admin('/codex-mode', 'PUT', { mode: 'official', model: 'official-model', activate: false })
@@ -266,6 +275,7 @@ test('Codex 额度来源独立保存，官方启动不携带网关或 API Key', 
   await admin('/codex-mode', 'PUT', { mode: 'official', model: 'official-model' })
   const switched = await admin('/state')
   assert.equal(switched.codex.mode, 'official')
+  assert.equal((await liveCodexMode(deployment)).mode, 'official')
   assert.equal(switched.routes.openai.primary, id)
   const official = codexInvocation(switched.codex, deployment, env)
   assert.match(official.config.join(' '), /chatgpt\.com\/backend-api\/codex/)
