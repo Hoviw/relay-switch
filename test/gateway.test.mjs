@@ -1,0 +1,186 @@
+import assert from 'node:assert/strict'
+import { randomBytes } from 'node:crypto'
+import { once } from 'node:events'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { createServer } from 'node:http'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import { makeServer } from '../server.mjs'
+
+async function listen(t, server) {
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(() => new Promise((resolve, reject) => {
+    server.close(error => error ? reject(error) : resolve())
+    server.closeAllConnections()
+  }))
+  return `http://127.0.0.1:${server.address().port}`
+}
+
+async function fixture(t) {
+  const dataDir = await mkdtemp(join(tmpdir(), 'relay-switch-'))
+  t.after(() => rm(dataDir, { recursive: true, force: true }))
+  const config = {
+    dataDir,
+    adminToken: randomBytes(32).toString('hex'),
+    relayToken: randomBytes(32).toString('hex'),
+    key: randomBytes(32),
+    timeout: 1000
+  }
+  const url = await listen(t, await makeServer(config))
+  const login = await fetch(url + '/api/admin/login', {
+    method: 'POST', headers: { 'content-type': 'application/json', 'x-relay-admin': '1' },
+    body: JSON.stringify({ token: config.adminToken })
+  })
+  assert.equal(login.status, 200)
+  await login.json()
+  const setCookie = login.headers.get('set-cookie')
+  assert.match(setCookie, /HttpOnly; SameSite=Strict/)
+  const cookie = setCookie.split(';')[0]
+
+  const admin = async (path, method = 'GET', body) => {
+    const response = await fetch(url + '/api/admin' + path, {
+      method, headers: { cookie, 'x-relay-admin': '1', 'content-type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body)
+    })
+    const result = await response.json()
+    assert.ok(response.ok, JSON.stringify(result))
+    return result
+  }
+  async function provider(baseUrl, options) {
+    const { id } = await admin('/providers', 'POST', {
+      name: '测试线路', protocol: 'openai', auth: 'bearer', baseUrl, apiKey: 'test-upstream-key',
+      enabled: true, priority: 10, capabilities: ['responses', 'chat'], ...options
+    })
+    return id
+  }
+  function relay(path, body, headers) {
+    return fetch(url + path, {
+      method: body ? 'POST' : 'GET', body: body ? JSON.stringify(body) : undefined,
+      headers: { authorization: `Bearer ${config.relayToken}`, 'content-type': 'application/json', ...headers }
+    })
+  }
+  return { url, config, admin, provider, relay }
+}
+
+async function jsonBody(req) {
+  const chunks = []
+  for await (const chunk of req) chunks.push(chunk)
+  return JSON.parse(Buffer.concat(chunks))
+}
+
+test('管理令牌与网关令牌隔离，上游密钥加密并在服务重启后可用', async t => {
+  const { url, config, admin, provider } = await fixture(t)
+  const upstream = await listen(t, createServer((req, res) => {
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.end(JSON.stringify({ path: req.url, authenticated: req.headers.authorization === 'Bearer test-upstream-key' }))
+  }))
+  const id = await provider(upstream + '/prefix/v1/')
+  const { status, ok } = await admin(`/providers/${id}/probe`, 'POST')
+  assert.equal(status, 200)
+  assert.equal(ok, true)
+  const { providers } = await admin('/state')
+  assert.equal(providers[0].hasKey, true)
+  assert.doesNotMatch(JSON.stringify(providers), /test-upstream-key|"secret"/)
+  const saved = await readFile(join(config.dataDir, 'settings.json'), 'utf8')
+  assert.doesNotMatch(saved, /test-upstream-key/)
+  assert.equal((await fetch(url + '/api/admin/state', {
+    headers: { authorization: `Bearer ${config.relayToken}` }
+  })).status, 401)
+  assert.equal((await fetch(url + '/openai/v1/models', {
+    headers: { authorization: `Bearer ${config.adminToken}` }
+  })).status, 401)
+
+  const restarted = await listen(t, await makeServer(config))
+  const response = await fetch(restarted + '/openai/v1/models?limit=5', {
+    headers: { 'x-api-key': config.relayToken }
+  })
+  assert.equal(response.status, 200)
+  assert.deepEqual(await response.json(), { path: '/prefix/v1/models?limit=5', authenticated: true })
+})
+
+test('主线路即时切换，按协议能力、优先级和状态码选择备用', async t => {
+  const { admin, provider, relay } = await fixture(t)
+  const seen = []
+  const a = await listen(t, createServer(async (req, res) => {
+    const body = await jsonBody(req)
+    seen.push({ line: 'a', model: body.model })
+    res.writeHead(body.model === 'bad-request' ? 400 : 429, { 'content-type': 'application/json' })
+    res.end(JSON.stringify({ line: 'a' }))
+  }))
+  const b = await listen(t, createServer(async (req, res) => {
+    const body = await jsonBody(req)
+    seen.push({ line: 'b', model: body.model, path: req.url })
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.end(JSON.stringify({ line: 'b' }))
+  }))
+  const primary = await provider(a, { name: '主线路', aliases: 'client=model-a' })
+  const chat = await provider(b, { name: '仅 Chat', priority: 1, capabilities: ['chat'], aliases: 'client=chat-only' })
+  const backup = await provider(b, { name: '备用线路', priority: 2, capabilities: ['responses'], aliases: 'client=model-b' })
+
+  const path = '/openai/v1/responses'
+  assert.equal((await relay(path, { model: 'client' })).status, 429)
+  await admin('/routes/openai', 'PUT', { failover: true })
+  const response = await relay(path, { model: 'client' })
+  assert.equal(response.status, 200)
+  assert.deepEqual(await response.json(), { line: 'b' })
+  assert.deepEqual(seen.splice(0), [
+    { line: 'a', model: 'model-a' }, { line: 'a', model: 'model-a' },
+    { line: 'b', model: 'model-b', path: '/v1/responses' }
+  ])
+  assert.equal((await relay(path, { model: 'bad-request' })).status, 400)
+  assert.equal((await relay(path, { model: 'client', previous_response_id: 'response-1' })).status, 429)
+  assert.equal(seen.splice(0).length, 2)
+  await admin(`/providers/${backup}/primary`, 'POST')
+  assert.equal((await relay(path, { model: 'client' })).status, 200)
+  assert.equal(seen.pop().line, 'b')
+  assert.equal((await relay('/openai/v1/chat/completions', { model: 'client' })).status, 200)
+  assert.equal(seen.pop().model, 'chat-only')
+  await admin(`/providers/${backup}/enabled`, 'PUT', { enabled: false })
+  assert.equal((await admin('/state')).routes.openai.primary, chat)
+  await admin(`/providers/${primary}`, 'DELETE')
+  assert.equal((await relay(path, { model: 'client' })).status, 503)
+})
+
+test('Anthropic 原样转发事件流、版本与 beta 请求头', { timeout: 8000 }, async t => {
+  const { provider, relay } = await fixture(t)
+  let release
+  const hold = new Promise(resolve => { release = resolve })
+  const upstream = await listen(t, createServer(async (req, res) => {
+    const body = await jsonBody(req)
+    const metadata = {
+      path: req.url, model: body.model,
+      version: req.headers['anthropic-version'], beta: req.headers['anthropic-beta'],
+      hasKey: req.headers['x-api-key'] === 'test-upstream-key',
+      hasBearer: Boolean(req.headers.authorization)
+    }
+    res.writeHead(200, { 'content-type': 'text/event-stream' })
+    res.write(`data: ${JSON.stringify(metadata)}\n\n`)
+    await hold
+    res.end('data: finished\n\n')
+  }))
+  await provider(upstream + '/relay', {
+    protocol: 'anthropic', auth: 'x-api-key', aliases: 'client-name=upstream-name'
+  })
+
+  const response = await relay('/anthropic/v1/messages?beta=true', { model: 'client-name', stream: true }, {
+    'anthropic-beta': 'test-beta', 'anthropic-version': '2023-06-01'
+  })
+  try {
+    assert.equal(response.headers.get('x-accel-buffering'), 'no')
+    assert.equal(response.headers.get('content-type'), 'text/event-stream')
+    const reader = response.body.getReader()
+    const first = await reader.read()
+    const metadata = JSON.parse(Buffer.from(first.value).toString().slice(6))
+    assert.deepEqual(metadata, {
+      path: '/relay/v1/messages?beta=true', model: 'upstream-name',
+      version: '2023-06-01', beta: 'test-beta', hasKey: true, hasBearer: false
+    })
+    release()
+    const second = await reader.read()
+    assert.equal(Buffer.from(second.value).toString(), 'data: finished\n\n')
+  } finally {
+    release()
+  }
+})

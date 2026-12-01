@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#142d2b">
+  <title>Relay Switch · 中转管理</title>
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/app.js"></script>
+</head>
+<body>
+  <main id="login-view" class="login-shell">
+    <section class="login-panel">
+      <div class="brand login-brand"><span class="brand-mark" aria-hidden="true">⇄</span><span>Relay Switch</span></div>
+      <h1>登录控制台</h1>
+      <p class="muted">使用服务器配置中的管理令牌登录。</p>
+      <form id="login-form">
+        <label for="token">管理令牌</label>
+        <input id="token" type="password" required autocomplete="current-password" placeholder="ADMIN_TOKEN">
+        <button class="button primary wide" type="submit">登录</button>
+        <p id="login-error" class="error" role="alert"></p>
+      </form>
+    </section>
+  </main>
+
+  <div id="app-view" class="shell" hidden>
+    <aside class="sidebar">
+      <div class="brand"><span class="brand-mark" aria-hidden="true">⇄</span><span>Relay Switch</span></div>
+      <nav aria-label="控制台导航">
+        <button class="nav-item current" data-page="providers" aria-current="page"><span aria-hidden="true">≋</span> 中转站</button>
+        <button class="nav-item" data-page="clients"><span aria-hidden="true">⌁</span> 客户端接入</button>
+        <button class="nav-item" data-page="activity"><span aria-hidden="true">▤</span> 请求记录</button>
+      </nav>
+      <button id="logout" class="nav-item logout"><span aria-hidden="true">↪</span> 退出登录</button>
+    </aside>
+
+    <main class="workspace">
+      <div class="topbar"><span>服务器控制台</span><span class="server-status" id="server-status"><i></i>网关在线</span></div>
+      <div class="content">
+        <section id="providers-page">
+          <div class="page-head">
+            <div><h1>中转站</h1><p>管理上游地址、密钥和路由顺序。</p></div>
+            <button class="button primary" id="add-provider"><span aria-hidden="true">＋</span> 添加中转站</button>
+          </div>
+          <div id="summary" class="summary" aria-label="中转站概览"></div>
+          <section class="card">
+            <div class="card-toolbar">
+              <div class="tabs" role="group" aria-label="协议">
+                <button data-protocol="openai" aria-pressed="true">OpenAI</button>
+                <button data-protocol="anthropic" aria-pressed="false">Anthropic</button>
+              </div>
+              <button class="button secondary" id="refresh-providers">刷新</button>
+            </div>
+            <div class="route-row">
+              <div><label for="failover">自动故障切换</label><p>主线路超时、限流或返回服务器错误时，按优先级尝试备用线路。</p></div>
+              <input id="failover" class="toggle" type="checkbox" role="switch">
+            </div>
+            <div id="providers-list"></div>
+          </section>
+        </section>
+
+        <section id="clients-page" hidden>
+          <div class="page-head"><div><h1>客户端接入</h1><p>客户端使用下方网关地址和服务器的 RELAY_TOKEN。</p></div></div>
+          <label class="origin-field" for="client-origin">客户端访问网关的地址
+            <input id="client-origin" type="url" placeholder="https://relay.example.com">
+          </label>
+          <p id="client-origin-error" class="error" role="alert"></p>
+          <div id="client-snippets" class="client-grid"></div>
+        </section>
+
+        <section id="activity-page" hidden>
+          <div class="page-head">
+            <div><h1>请求记录</h1><p>最近 100 条转发结果。服务重启后重新计数。</p></div>
+            <button class="button secondary" id="refresh-activity">刷新</button>
+          </div>
+          <div id="activity-summary" class="summary"></div>
+          <section class="card" id="activity-list"></section>
+        </section>
+      </div>
+      <div class="toast" id="toast" role="status" hidden></div>
+    </main>
+  </div>
+
+  <dialog id="provider-dialog" aria-labelledby="dialog-title">
+    <form id="provider-form">
+      <header class="dialog-header"><h2 id="dialog-title">添加中转站</h2><button type="button" class="button icon" data-close="provider-dialog" aria-label="关闭">×</button></header>
+      <div class="dialog-body">
+        <div class="field"><label for="name">名称</label><input id="name" required maxlength="80" placeholder="例如：东京线路"></div>
+        <div class="field-row">
+          <div class="field"><label for="protocol">协议</label><select id="protocol"><option value="openai">OpenAI</option><option value="anthropic">Anthropic</option></select></div>
+          <div class="field"><label for="auth">上游鉴权</label><select id="auth"><option value="bearer">Bearer 令牌</option><option value="x-api-key">x-api-key</option><option value="none">无需密钥</option></select></div>
+        </div>
+        <fieldset class="capabilities" id="capabilities">
+          <legend>上游支持的接口</legend>
+          <label><input type="checkbox" id="responses" checked> Responses（Codex）</label>
+          <label><input type="checkbox" id="chat" checked> Chat Completions</label>
+        </fieldset>
+        <div class="field"><label for="base-url">上游 Base URL</label><input id="base-url" type="url" required maxlength="1000" placeholder="https://relay.example.com/v1"></div>
+        <div class="field" id="api-key-field"><label for="api-key">上游 API Key</label><input id="api-key" type="password" maxlength="4096" autocomplete="off"><small id="key-hint"></small></div>
+        <div class="field"><label for="aliases">模型映射 <span class="muted">（选填）</span></label><textarea id="aliases" rows="2" maxlength="12000" placeholder="client-model=upstream-model"></textarea><small>每行一组，等号左边是客户端模型名。</small></div>
+        <div class="field-row compact">
+          <div class="field"><label for="priority">备用优先级</label><input id="priority" type="number" min="1" max="999" required value="10"><small>数字越小越优先。</small></div>
+          <label class="enabled"><input type="checkbox" id="enabled" checked> 启用这条线路</label>
+        </div>
+        <p id="form-error" class="error" role="alert"></p>
+      </div>
+      <footer class="dialog-footer"><button type="button" class="button secondary" data-close="provider-dialog">取消</button><button type="submit" class="button primary">保存</button></footer>
+    </form>
+  </dialog>
+
+  <dialog id="delete-dialog" aria-labelledby="delete-title">
+    <form id="delete-form">
+      <header class="dialog-header"><h2 id="delete-title">删除中转站</h2><button type="button" class="button icon" data-close="delete-dialog" aria-label="关闭">×</button></header>
+      <div class="dialog-body"><p id="delete-message"></p><p id="delete-error" class="error" role="alert"></p></div>
+      <footer class="dialog-footer"><button type="button" class="button secondary" data-close="delete-dialog">取消</button><button type="submit" class="button danger">删除</button></footer>
+    </form>
+  </dialog>
+</body>
+</html>
