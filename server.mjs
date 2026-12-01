@@ -239,6 +239,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const server = await makeServer(config)
     server.on('error', error => {
       console.error('无法监听网关端口', error.code)
+      if (process.connected) process.send({ code: error.code })
       process.exitCode = 1
     })
     server.listen(config.port, config.host, () => {

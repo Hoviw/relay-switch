@@ -51,7 +51,7 @@ git pull --ff-only && npm restart
 
 以后只重启服务时执行 `npm restart`。命令会接管该目录下的旧进程，等待它退出，再后台启动服务。日志写入 `relay-switch.log`。
 
-Docker Compose 部署在拉取更新后运行 `docker compose up -d --build`。
+如果 8787 由 `docker-proxy` 监听，先用 `docker ps` 确认对应容器。使用 Docker Compose 部署时，在原 Compose 目录拉取更新后运行 `docker compose up -d --build`。项目的镜像会在构建时复制源码，构建后新容器才会加载更新。
 
 ## 切换服务器上 Codex 的额度来源
 
