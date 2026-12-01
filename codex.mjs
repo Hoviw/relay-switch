@@ -19,6 +19,7 @@ const excludedEnv = [
   'OPENAI_API_KEY', 'OPENAI_BASE_URL', 'OPENAI_ORGANIZATION', 'OPENAI_PROJECT',
   'CODEX_API_KEY', 'CODEX_ACCESS_TOKEN', 'CODEX_USE_WORKLOAD_IDENTITY'
 ]
+const nativeCommands = new Set(['--help', '-h', '--version', '-V', 'completion', 'logout', 'mcp', 'features', 'update'])
 
 function argsForConfig(fields) {
   return fields.flatMap(([key, value]) => ['-c', key + '=' + value])
@@ -41,6 +42,9 @@ export function codexInvocation(settings, deployment, env) {
   const endpoint = `http://${address}:${port}/openai/v1`
   if (!deployment.RELAY_TOKEN || !settings.relayModel) throw new Error('中转模式缺少网关令牌或模型。')
   childEnv[relayKey] = deployment.RELAY_TOKEN
+  const directHosts = [childEnv.NO_PROXY, childEnv.no_proxy, host].filter(Boolean).join(',')
+  childEnv.NO_PROXY = directHosts
+  childEnv.no_proxy = directHosts
   const provider = [
     'name = "Relay Switch"',
     'base_url = ' + JSON.stringify(endpoint),
@@ -70,6 +74,7 @@ async function main(args) {
   const binary = process.env.RELAY_CODEX_BINARY ?? (process.platform === 'win32' ? 'codex.exe' : 'codex')
   const cwd = process.env.npm_lifecycle_event === 'codex' ? process.env.INIT_CWD || process.cwd() : process.cwd()
   const official = codexInvocation({ mode: 'official' }, {}, process.env)
+  if (nativeCommands.has(args[0])) return run(binary, args, { cwd, env: official.env })
   if (args[0] === 'login') {
     if (!['', 'status', '--device-auth'].includes(args.slice(1).join(' '))) {
       throw new Error('使用 login 登录 ChatGPT，或用 login status 查看官方登录状态。')
@@ -91,6 +96,16 @@ async function main(args) {
   }
   const store = await openStore(resolve(projectDir, deployment.DATA_DIR ?? 'data'), Buffer.from(deployment.STORE_KEY, 'hex'))
   const { codex } = store.publicSnapshot()
+  let description = 'Codex · ChatGPT 官方额度'
+  if (codex.mode === 'relay') {
+    const [provider] = store.candidates('openai', 'responses')
+    if (!provider) throw new Error('当前没有可用于 Codex 的中转线路，请在网页选一条支持 Responses 的线路。')
+    description = `Codex · 中转额度 · ${provider.name} · ${codex.relayModel}`
+  }
+  if (args[0] === '--relay-status') {
+    console.log(description)
+    return 0
+  }
   const { config, env } = codexInvocation(codex, deployment, process.env)
   const capture = { cwd, env, encoding: 'utf8', timeout: 10_000 }
   const help = spawnSync(binary, ['--help'], capture)
@@ -103,12 +118,8 @@ async function main(args) {
       throw new Error('当前没有 ChatGPT 官方会话。请在 Relay Switch 目录运行 npm run codex -- login。')
     }
     config.push('-c', 'forced_login_method="chatgpt"')
-    console.error('Codex · ChatGPT 官方额度')
-  } else {
-    const [provider] = store.candidates('openai', 'responses')
-    if (!provider) throw new Error('当前没有可用于 Codex 的中转线路，请在网页选一条支持 Responses 的线路。')
-    console.error(`Codex · 中转额度 · ${provider.name} · ${codex.relayModel}`)
   }
+  console.error(description)
   return run(binary, [...separateSession, ...config, ...args], { cwd, env })
 }
 

@@ -52,7 +52,16 @@ grep '^ADMIN_TOKEN=' .env
 - **OpenAI Official 卡片**使用当前 Linux 用户登录的 ChatGPT 账号额度。首次登录时，在服务器的 Relay Switch 目录运行 `npm run codex -- login`，按 Codex 提示完成设备授权。可在卡片上点「编辑」设置官方模型，也可启动后用 Codex 的 `/model` 选择。
 - **中转卡片**通过本机网关使用所选上游的 API Key 和额度。首次启用时，如供应商还没有默认模型，页面会提示填写。网关的自动故障切换会按配置尝试备用线路。
 
-每次切换后启动一个新的 Codex 会话。在 Relay Switch 目录中运行 `npm run codex`。如果要从自己的代码项目目录启动，用 Relay Switch 的实际路径执行 `node /path/to/relay-switch/codex.mjs`。启动时终端会显示本次额度来源。
+每次切换后启动一个新的 Codex 会话。若要在任何项目目录直接输入 `codex`，先用运行 Codex 的同一个服务器用户，在 Relay Switch 目录执行一次终端接入。下面以 Bash 为例。
+
+```bash
+npm run codex:install -- bash
+source ~/.bashrc
+codex --relay-status
+codex
+```
+
+安装命令在 Bash 配置中加入调用项目启动器的 `codex` 函数。Zsh 使用 `npm run codex:install -- zsh`，再按提示加载配置。原来通过 `npm run codex` 的方式也可使用。在中转模式下发一条新消息，可以在网页的「请求记录」确认实际收到该请求的线路。
 
 网页保存的是启动选项。启动器用当前 Linux 用户的 Codex 原生登录，并通过单次启动参数选择连接方式。 [Codex 登录说明](https://learn.chatgpt.com/docs/auth#login-on-headless-devices)
 

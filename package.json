@@ -8,6 +8,7 @@
     "init": "node setup.mjs",
     "start": "node server.mjs",
     "codex": "node codex.mjs",
+    "codex:install": "node codex-shell.mjs",
     "test": "node --test"
   }
 }
