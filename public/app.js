@@ -111,6 +111,21 @@ function renderProviders() {
     <th scope="col">优先级</th><th scope="col">操作</th></tr></thead><tbody>${rows}</tbody></table></div>`
 }
 
+function renderCodexMode() {
+  const { codex, providers, routes } = state
+  el('codex-mode-current').textContent = codex.mode === 'official' ? '当前 · 官方额度' : '当前 · 中转额度'
+  el('codex-official-model').value = codex.officialModel
+  const choices = providers.filter(item => item.protocol === 'openai' && item.capabilities.includes('responses'))
+  const current = choices.find(item => item.id === routes.openai.primary)
+  const select = el('codex-relay-provider')
+  select.replaceChildren(...choices.map(item => new Option(item.name, item.id)))
+  if (!choices.length) select.add(new Option('先添加支持 Responses 的中转站', ''))
+  select.disabled = !choices.length
+  if (current) select.value = current.id
+  el('codex-use-relay').disabled = !choices.length
+  el('codex-relay-model').value = codex.relayModel || current?.model || choices[0]?.model || ''
+}
+
 function renderActivity() {
   el('activity-summary').innerHTML = [
     stat('转发请求', state.totals.calls), stat('成功请求', state.totals.success), stat('触发备用', state.totals.fallback)
@@ -203,6 +218,7 @@ async function refresh() {
   try {
     state = await request('/state')
     renderProviders()
+    renderCodexMode()
     renderActivity()
     el('login-view').hidden = true
     el('app-view').hidden = false
@@ -307,6 +323,30 @@ for (const id of ['refresh-providers', 'refresh-activity']) {
   el(id).addEventListener('click', () => refresh().catch(error => notify(error.message, true)))
 }
 el('add-provider').addEventListener('click', () => editProvider())
+el('codex-relay-provider').addEventListener('change', event => {
+  const provider = state.providers.find(item => item.id === event.target.value)
+  el('codex-relay-model').value = provider?.model ?? ''
+})
+el('codex-mode-form').addEventListener('submit', async event => {
+  event.preventDefault()
+  const button = event.submitter
+  const mode = button.name
+  el('codex-mode-error').textContent = ''
+  button.disabled = true
+  try {
+    await request('/codex-mode', 'PUT', {
+      mode,
+      providerId: el('codex-relay-provider').value,
+      model: el(mode === 'official' ? 'codex-official-model' : 'codex-relay-model').value.trim()
+    })
+    await refresh()
+    notify('Codex 额度来源已保存，下次启动生效。')
+  } catch (error) {
+    el('codex-mode-error').textContent = error.message
+  } finally {
+    if (mode === 'official' || !el('codex-relay-provider').disabled) button.disabled = false
+  }
+})
 el('preset').addEventListener('change', event => {
   const preset = presets[event.target.value]
   if (preset) fillConnection(preset)

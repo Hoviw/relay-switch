@@ -117,6 +117,10 @@ export async function makeServer(config) {
     if (path === '/api/admin/state' && req.method === 'GET') {
       return sendJson(res, 200, { ...store.publicSnapshot(), totals, recent })
     }
+    if (path === '/api/admin/codex-mode' && req.method === 'PUT') {
+      await store.setCodexMode(await readJson(req))
+      return sendJson(res, 200, { ok: true })
+    }
     if (path === '/api/admin/import-link' && req.method === 'POST') {
       const { link } = await readJson(req)
       return sendJson(res, 200, parseProviderLink(link))

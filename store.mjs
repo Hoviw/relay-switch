@@ -5,6 +5,7 @@ import { join } from 'node:path'
 export const protocols = ['openai', 'anthropic']
 const authModes = ['bearer', 'x-api-key', 'none']
 const openaiCapabilities = ['responses', 'chat']
+const defaultCodex = { mode: 'official', officialModel: '', relayModel: '' }
 
 export class RequestError extends Error {
   constructor(status, message) {
@@ -139,7 +140,7 @@ export async function openStore(dir, key) {
         hasKey: Boolean(secret),
         aliases: aliases.map(([from, to]) => `${from}=${to}`).join('\n')
       }))
-      return { providers, routes: state.routes }
+      return { providers, routes: state.routes, codex: state.codex ?? defaultCodex }
     },
     getProvider: find,
     getKey: decrypt,
@@ -213,6 +214,28 @@ export async function openStore(dir, key) {
         const provider = find(id, next)
         provider.enabled = true
         next.routes[provider.protocol].primary = id
+      })
+    },
+    setCodexMode({ mode, model = '', providerId }) {
+      if (!['official', 'relay'].includes(mode) || typeof model !== 'string' ||
+          model.length > 160 || /[\x00-\x20\x7f]/.test(model)) {
+        invalid('Codex 模式或模型名称无效。')
+      }
+      return update(next => {
+        const codex = { ...defaultCodex, ...next.codex, mode }
+        if (mode === 'official') {
+          codex.officialModel = model
+        } else {
+          const provider = find(providerId, next)
+          if (provider.protocol !== 'openai' || !provider.capabilities.includes('responses')) {
+            invalid('请为 Codex 选择支持 Responses 的中转站。')
+          }
+          codex.relayModel = model || provider.model || ''
+          if (!codex.relayModel) invalid('请输入该中转站支持的模型名。')
+          provider.enabled = true
+          next.routes.openai.primary = providerId
+        }
+        next.codex = codex
       })
     },
     setFailover(protocol, failover) {

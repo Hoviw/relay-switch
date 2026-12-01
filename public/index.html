@@ -45,6 +45,28 @@
               <button class="button primary" id="add-provider"><span aria-hidden="true">＋</span> 添加中转站</button>
             </div>
           </div>
+          <section class="card client-card codex-card" aria-labelledby="codex-mode-title">
+            <header><h2 id="codex-mode-title">服务器 Codex 额度</h2><span class="badge good" id="codex-mode-current"></span></header>
+            <form id="codex-mode-form" novalidate>
+              <div class="codex-mode-options">
+                <div class="codex-mode-option">
+                  <h3>OpenAI Official</h3>
+                  <p>使用服务器上登录的 ChatGPT 账号。</p>
+                  <div class="field"><label for="codex-official-model">官方模型（选填）</label><input id="codex-official-model" maxlength="160" placeholder="沿用 Codex 当前模型配置"></div>
+                  <button class="button secondary" name="official" type="submit">使用官方额度</button>
+                </div>
+                <div class="codex-mode-option">
+                  <h3>中转站</h3>
+                  <p>使用所选中转站的 API Key 和额度。</p>
+                  <div class="field"><label for="codex-relay-provider">Codex 中转站</label><select id="codex-relay-provider"></select></div>
+                  <div class="field"><label for="codex-relay-model">中转模型</label><input id="codex-relay-model" maxlength="160" placeholder="填写中转站支持的模型名"></div>
+                  <button class="button secondary" name="relay" type="submit" id="codex-use-relay">使用中转额度</button>
+                </div>
+              </div>
+              <p class="codex-mode-note">切换后，在服务器项目目录用 <code>npm run codex</code> 启动新会话。官方账号首次登录用 <code>npm run codex -- login</code>。</p>
+              <p id="codex-mode-error" class="error" role="alert"></p>
+            </form>
+          </section>
           <div id="summary" class="summary" aria-label="中转站概览"></div>
           <section class="card">
             <div class="card-toolbar">

@@ -101,6 +101,12 @@ td small { color: var(--muted); margin-top: 4px; }
 .client-card header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
 .client-card p { color: var(--muted); font-size: 13px; line-height: 1.55; }
 .client-card .error { color: var(--red); }
+.codex-card { margin-bottom: 22px; }
+.codex-mode-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap: 10px; }
+.codex-mode-option { border: 1px solid var(--border); border-radius: 8px; padding: 12px; display: grid; gap: 8px; align-content: start; justify-items: start; }
+.codex-mode-option h3 { margin: 0; font-size: 15px; }
+.codex-mode-option .field { width: 100%; }
+.codex-mode-note { margin-top: 11px; }
 .link-form { display: grid; gap: 11px; }
 .link-form .field-row { max-width: 540px; }
 .import-note { padding: 8px 10px; border-radius: 7px; background: #edf7f0; color: #26453b; }

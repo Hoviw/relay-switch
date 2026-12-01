@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { makeServer } from '../server.mjs'
+import { codexInvocation } from '../codex.mjs'
 
 async function listen(t, server) {
   server.listen(0, '127.0.0.1')
@@ -241,4 +242,30 @@ experimental_bearer_token = "mock+key"`
     assert.equal(parsed.searchParams.get('endpoint'),
       'https://relay.example.com' + (app === 'codex' ? '/openai/v1' : '/anthropic'))
   }
+})
+
+test('Codex 额度来源独立保存，官方启动不携带网关或 API Key', async t => {
+  const { admin, config, provider } = await fixture(t)
+  assert.equal((await admin('/state')).codex.mode, 'official')
+  const id = await provider('http://127.0.0.1:9', {
+    capabilities: ['responses'], enabled: false, model: 'relay-model'
+  })
+  await admin('/codex-mode', 'PUT', { mode: 'relay', providerId: id })
+  const state = await admin('/state')
+  assert.equal(state.codex.mode, 'relay')
+  assert.equal(state.codex.relayModel, 'relay-model')
+  assert.equal(state.routes.openai.primary, id)
+  const env = { OPENAI_API_KEY: 'fake-api', CODEX_ACCESS_TOKEN: 'fake-access', STORE_KEY: 'fake-store' }
+  const deployment = { APP_HOST: '0.0.0.0', RELAY_TOKEN: config.relayToken }
+  const relay = codexInvocation(state.codex, deployment, env)
+  assert.match(relay.config.join(' '), /http:\/\/127\.0\.0\.1:8787\/openai\/v1/)
+  assert.equal(relay.env.RELAY_SWITCH_CODEX_KEY, config.relayToken)
+  assert.ok(!relay.config.join(' ').includes(config.relayToken))
+  await admin('/codex-mode', 'PUT', { mode: 'official', model: 'official-model' })
+  const switched = await admin('/state')
+  assert.equal(switched.codex.mode, 'official')
+  assert.equal(switched.routes.openai.primary, id)
+  const official = codexInvocation(switched.codex, deployment, env)
+  assert.match(official.config.join(' '), /chatgpt\.com\/backend-api\/codex/)
+  assert.deepEqual(official.env, {})
 })

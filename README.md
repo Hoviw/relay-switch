@@ -45,6 +45,17 @@ grep '^ADMIN_TOKEN=' .env
 
 如果服务器使用 Git 克隆了项目，在该目录运行 `git pull --ff-only`。Docker Compose 部署随后运行 `docker compose up -d --build`，直接运行的部署则重启 Node 进程。更新时继续使用原有的 `.env` 和数据目录。
 
+## 切换服务器上 Codex 的额度来源
+
+适用于 Codex CLI 和 Relay Switch 在同一台服务器上运行的安装。「中转站」页顶部的「服务器 Codex 额度」会保存下一次启动采用的模式。
+
+- **使用官方额度**。Codex 直接连接 ChatGPT，使用当前 Linux 用户登录的 ChatGPT 账号额度。首次登录时，在服务器的 Relay Switch 目录运行 `npm run codex -- login`，按 Codex 提示完成设备授权。已有 ChatGPT 登录可以直接使用。如果以前配置过中转专用模型，可在网页填入官方账号支持的模型，或启动后用 Codex 的 `/model` 选择。
+- **使用中转额度**。选择一条支持 Responses 的线路，填写其支持的模型名，再点「使用中转额度」。Codex 会连本机网关，请求使用所选上游的 API Key。如果为 OpenAI 入口开启了自动故障切换，请求也可能使用备用线路的 API Key。
+
+每次切换后启动一个新的 Codex 会话。在 Relay Switch 目录中运行 `npm run codex`。如果要从自己的代码项目目录启动，用 Relay Switch 的实际路径执行 `node /path/to/relay-switch/codex.mjs`。启动时终端会显示本次额度来源。
+
+网页保存的是启动选项。启动器用当前 Linux 用户的 Codex 原生登录，并通过单次启动参数选择连接方式。 [Codex 登录说明](https://learn.chatgpt.com/docs/auth#login-on-headless-devices)
+
 ## 添加中转站
 
 1. 进入「中转站」，选择「添加中转站」，或粘贴中转站网站提供的 `ccswitch://` 供应商链接，点「预览配置」。自定义表单也提供 OpenAI、Anthropic 和 DeepSeek 官方地址预设。
