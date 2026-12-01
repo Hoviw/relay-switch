@@ -409,6 +409,16 @@ el('login-form').addEventListener('submit', async event => {
   }
 })
 
+el('open-appearance').addEventListener('click', () => {
+  closeMenus()
+  const dialog = el('appearance-dialog')
+  dialog.showModal()
+  dialog.querySelector('input:checked').focus()
+})
+el('appearance-dialog').addEventListener('close', () => {
+  document.querySelector('.settings-menu summary').focus()
+})
+
 el('logout').addEventListener('click', async () => {
   try {
     await request('/logout', 'POST')

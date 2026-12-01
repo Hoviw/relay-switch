@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#fafafa">
   <title>Relay Switch · 中转管理</title>
+  <script src="/theme.js"></script>
   <link rel="stylesheet" href="/style.css">
   <script defer src="/app.js"></script>
 </head>
@@ -38,6 +39,7 @@
             <summary class="button icon" aria-label="设置" title="设置">⚙</summary>
             <div class="menu-panel">
               <span class="server-status" id="server-status"><i></i>网关在线</span>
+              <button type="button" id="open-appearance">外观设置</button>
               <button type="button" id="logout">退出登录</button>
             </div>
           </details>
@@ -108,6 +110,20 @@
       <div class="toast" id="toast" role="status" hidden></div>
     </main>
   </div>
+
+  <dialog id="appearance-dialog" aria-labelledby="appearance-title">
+    <header class="dialog-header"><h2 id="appearance-title">外观</h2><button type="button" class="button icon" data-close="appearance-dialog" aria-label="关闭">×</button></header>
+    <div class="dialog-body">
+      <div class="appearance-row">
+        <span id="theme-label">明暗</span>
+        <div class="theme-options" role="radiogroup" aria-labelledby="theme-label">
+          <label><input class="sr-only" type="radio" name="appearance-theme" value="system" checked><span><i class="monitor-icon" aria-hidden="true"></i>跟随系统</span></label>
+          <label><input class="sr-only" type="radio" name="appearance-theme" value="light"><span><i aria-hidden="true">☼</i>月之亮面</span></label>
+          <label><input class="sr-only" type="radio" name="appearance-theme" value="dark"><span><i aria-hidden="true">☾</i>月之暗面</span></label>
+        </div>
+      </div>
+    </div>
+  </dialog>
 
   <dialog id="preset-dialog" class="editor-dialog" aria-labelledby="preset-title">
     <header class="dialog-header"><h2 id="preset-title">添加供应商</h2><button type="button" class="button icon" data-close="preset-dialog" aria-label="关闭">×</button></header>
